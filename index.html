@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="初雪快乐，互动式冬夜落雪场景：深蓝夜空、圆月流星、远山雪松、暖黄灯光小木屋，轻点聚心、长按旋雪、滑动生风。" />
+  <meta name="theme-color" content="#040a18" />
+  <title>初雪快乐 · Snowy Night</title>
+
+  <!-- Single poetic serif family paired with native sans UI (2 font families total) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main id="scene-stage" class="scene-stage" aria-label="交互式初雪冬夜场景">
+    <canvas id="snowy-canvas" aria-hidden="true"></canvas>
+
+    <!-- Subtle peripheral vignette preserving dark starry sky clarity -->
+    <div class="vignette-layer" aria-hidden="true"></div>
+
+    <!-- Centered sincere first-snow message placed in open upper-center night sky -->
+    <section id="confession-container" class="confession-container" aria-live="polite">
+      <h1 id="confession-text" class="confession-text">初雪快乐
+以后的每个冬天，都一起走下去</h1>
+      <p id="confession-sub" class="confession-sub">今年如此，以后也一直在一起</p>
+    </section>
+
+    <!-- Concise interactive guide over grounded lower edge -->
+    <p id="interaction-hint" class="interaction-hint" aria-hidden="true">
+      轻点聚心 · 长按旋雪 · 点月亮与木屋
+    </p>
+  </main>
+
+  <!-- Single minimal floating customization trigger -->
+  <button
+    id="customize-btn"
+    class="icon-action-btn"
+    type="button"
+    aria-label="自定义冬夜寄语"
+    title="自定义冬夜寄语"
+  >
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+    <span class="btn-label">自定义文字</span>
+  </button>
+
+  <!-- Quiet dark-navy glass customization modal -->
+  <div id="customize-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+    <div class="modal-panel">
+      <header class="modal-header">
+        <h2 id="modal-title" class="modal-title">自定义冬夜寄语</h2>
+        <button id="modal-close-btn" class="modal-close-btn" type="button" aria-label="关闭窗口">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </header>
+
+      <form id="confession-form" class="modal-form">
+        <div class="field-group">
+          <label for="input-message" class="field-label">主文案（支持换行）</label>
+          <textarea
+            id="input-message"
+            class="field-textarea"
+            rows="3"
+            maxlength="160"
+            placeholder="初雪快乐&#10;以后的每个冬天，都一起走下去"
+          ></textarea>
+        </div>
+
+        <div class="field-group">
+          <label for="input-subtitle" class="field-label">副文案（可选）</label>
+          <input
+            id="input-subtitle"
+            class="field-input"
+            type="text"
+            maxlength="60"
+            placeholder="今年如此，以后也一直在一起"
+          />
+        </div>
+
+        <div class="modal-actions">
+          <div class="modal-links">
+            <button id="reset-default-btn" class="text-action" type="button">恢复默认</button>
+            <button id="copy-link-btn" class="text-action" type="button">复制分享链接</button>
+          </div>
+          <button id="save-confession-btn" class="btn-primary" type="submit">展示</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-message" class="toast-message" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <div class="fallback-notice">请启用 JavaScript 以欣赏初雪冬夜场景。</div>
+  </noscript>
+
+  <!-- Three.js CDN (UMD build works directly on file:// and HTTP without build tools) -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"
+    onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/three@0.149.0/build/three.min.js';s.onload=function(){window.__initSnowyNight&&window.__initSnowyNight();};document.head.appendChild(s);"
+  ></script>
+  <script src="./main.js"></script>
+</body>
+</html>
