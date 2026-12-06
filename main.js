@@ -2,14 +2,8 @@
   'use strict';
 
   /* ========================================================================
-     1. Configuration & Default First-Snow Copy (Zero Em-Dashes)
+     1. Configuration & Performance Presets
      ======================================================================== */
-
-  var STORAGE_KEY = 'snowy_night_confession_v3';
-  var DEFAULT_CONFESSION = {
-    message: '初雪快乐\n以后的每个冬天，都一起走下去',
-    subtitle: '今年如此，以后也一直在一起'
-  };
 
   var CABIN_POS = { x: 5.4, z: -10.5 };
 
@@ -76,153 +70,12 @@
   }
 
   /* ========================================================================
-     2. Message UI & Persistence (URL params + localStorage + Modal)
+     2. Quiet Interaction Hint & Generative Web Audio Winter Soundscape
      ======================================================================== */
 
-  function initConfessionUI() {
-    var containerEl = document.getElementById('confession-container');
-    var textEl = document.getElementById('confession-text');
-    var subEl = document.getElementById('confession-sub');
+  function initInteractionUI() {
     var hintEl = document.getElementById('interaction-hint');
-    var customizeBtn = document.getElementById('customize-btn');
-    var modalEl = document.getElementById('customize-modal');
-    var closeBtn = document.getElementById('modal-close-btn');
-    var formEl = document.getElementById('confession-form');
-    var msgInput = document.getElementById('input-message');
-    var subInput = document.getElementById('input-subtitle');
-    var resetBtn = document.getElementById('reset-default-btn');
-    var copyLinkBtn = document.getElementById('copy-link-btn');
-    var toastEl = document.getElementById('toast-message');
-
-    var toastTimer = null;
     var interactionCount = 0;
-    var currentConfession = loadInitialConfession();
-
-    function loadInitialConfession() {
-      try {
-        var params = new URLSearchParams(window.location.search);
-        var urlMsg = params.get('msg') || params.get('text');
-        var urlSub = params.get('sub');
-        if (urlMsg && urlMsg.trim()) {
-          return {
-            message: urlMsg.trim().slice(0, 160),
-            subtitle: urlSub !== null ? urlSub.trim().slice(0, 60) : ''
-          };
-        }
-      } catch (e) {
-        // Ignore query parse failures
-      }
-
-      try {
-        var saved = window.localStorage.getItem(STORAGE_KEY);
-        if (saved) {
-          var parsed = JSON.parse(saved);
-          if (parsed && typeof parsed.message === 'string' && parsed.message.trim()) {
-            return {
-              message: parsed.message.trim().slice(0, 160),
-              subtitle: typeof parsed.subtitle === 'string' ? parsed.subtitle.trim().slice(0, 60) : ''
-            };
-          }
-        }
-      } catch (e) {
-        // Ignore storage restrictions
-      }
-
-      return {
-        message: DEFAULT_CONFESSION.message,
-        subtitle: DEFAULT_CONFESSION.subtitle
-      };
-    }
-
-    function saveConfession(data) {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      } catch (e) {
-        // Ignore storage restrictions
-      }
-    }
-
-    function renderConfession(data, replayFade) {
-      currentConfession = {
-        message: data.message,
-        subtitle: data.subtitle
-      };
-
-      if (replayFade) {
-        containerEl.classList.add('is-replaying');
-        void containerEl.offsetWidth;
-      }
-
-      textEl.textContent = currentConfession.message;
-      subEl.textContent = currentConfession.subtitle;
-
-      if (replayFade) {
-        window.requestAnimationFrame(function () {
-          containerEl.classList.remove('is-replaying');
-        });
-      }
-    }
-
-    function showToast(message) {
-      toastEl.textContent = message;
-      toastEl.classList.add('is-visible');
-      if (toastTimer) window.clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(function () {
-        toastEl.classList.remove('is-visible');
-      }, 2200);
-    }
-
-    function openModal() {
-      msgInput.value = currentConfession.message;
-      subInput.value = currentConfession.subtitle;
-      modalEl.hidden = false;
-      window.requestAnimationFrame(function () {
-        modalEl.classList.add('is-open');
-      });
-      window.setTimeout(function () {
-        msgInput.focus();
-      }, 100);
-    }
-
-    function closeModal() {
-      modalEl.classList.remove('is-open');
-      window.setTimeout(function () {
-        modalEl.hidden = true;
-      }, 210);
-    }
-
-    function buildShareUrl(msg, sub) {
-      var base = window.location.href.split('?')[0].split('#')[0];
-      var params = new URLSearchParams();
-      params.set('msg', msg);
-      if (sub) params.set('sub', sub);
-      return base + '?' + params.toString();
-    }
-
-    function copyTextToClipboard(text) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        return navigator.clipboard.writeText(text);
-      }
-      return new Promise(function (resolve, reject) {
-        var helper = document.createElement('textarea');
-        helper.value = text;
-        helper.style.position = 'fixed';
-        helper.style.opacity = '0';
-        document.body.appendChild(helper);
-        helper.select();
-        try {
-          var ok = document.execCommand('copy');
-          document.body.removeChild(helper);
-          if (ok) resolve();
-          else reject(new Error('copy failed'));
-        } catch (err) {
-          document.body.removeChild(helper);
-          reject(err);
-        }
-      });
-    }
-
-    renderConfession(currentConfession, false);
 
     window.setTimeout(function () {
       if (interactionCount === 0 && hintEl) {
@@ -230,64 +83,7 @@
       }
     }, 1800);
 
-    customizeBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      openModal();
-    });
-
-    closeBtn.addEventListener('click', function (e) {
-      e.stopPropagation();
-      closeModal();
-    });
-
-    modalEl.addEventListener('click', function (e) {
-      if (e.target === modalEl) {
-        closeModal();
-      }
-    });
-
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !modalEl.hidden) {
-        closeModal();
-      }
-    });
-
-    formEl.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var nextMsg = msgInput.value.trim() || DEFAULT_CONFESSION.message;
-      var nextSub = subInput.value.trim();
-      var payload = { message: nextMsg, subtitle: nextSub };
-      saveConfession(payload);
-      renderConfession(payload, true);
-      closeModal();
-      showToast('已更新冬夜寄语');
-    });
-
-    resetBtn.addEventListener('click', function () {
-      msgInput.value = DEFAULT_CONFESSION.message;
-      subInput.value = DEFAULT_CONFESSION.subtitle;
-      saveConfession(DEFAULT_CONFESSION);
-      renderConfession(DEFAULT_CONFESSION, true);
-      showToast('已恢复默认文案');
-    });
-
-    copyLinkBtn.addEventListener('click', function () {
-      var nextMsg = msgInput.value.trim() || DEFAULT_CONFESSION.message;
-      var nextSub = subInput.value.trim();
-      var shareUrl = buildShareUrl(nextMsg, nextSub);
-      copyTextToClipboard(shareUrl)
-        .then(function () {
-          showToast('已复制专属分享链接');
-        })
-        .catch(function () {
-          showToast('链接已生成，请手动复制地址栏');
-        });
-    });
-
     return {
-      isModalOpen: function () {
-        return !modalEl.hidden;
-      },
       recordInteraction: function () {
         if (!hintEl) return;
         interactionCount++;
@@ -297,6 +93,384 @@
         } else if (interactionCount >= 3) {
           hintEl.classList.remove('is-visible', 'is-soft');
           hintEl.classList.add('is-dismissed');
+        }
+      }
+    };
+  }
+
+  function createWinterAudio() {
+    var soundBtn = document.getElementById('sound-btn');
+    var soundLabel = document.getElementById('sound-btn-label');
+
+    var AudioCtx = window.AudioContext || window.webkitAudioContext;
+    var ctx = null;
+    var masterGain = null;
+    var reverbNode = null;
+    var windFilter = null;
+    var windGain = null;
+    var vortexOscA = null;
+    var vortexOscB = null;
+    var vortexFilter = null;
+    var vortexGain = null;
+    var noiseBuffer = null;
+
+    var isEnabled = false;
+    var userExplicitlyMuted = false;
+    var isTabHidden = false;
+    var nextNoteTimer = 1.4;
+    var chimeStep = 0;
+
+    // Warm F major / D minor pentatonic frequencies for a quiet nostalgic winter mood
+    var MELODY_NOTES = [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0];
+    var BASS_NOTES = [174.61, 146.83, 130.81, 116.54];
+    var HEART_CHORDS = [
+      [523.25, 659.25, 783.99],
+      [587.33, 783.99, 1046.5],
+      [698.46, 880.0, 1046.5],
+      [523.25, 698.46, 880.0]
+    ];
+
+    function syncButtonUI() {
+      if (!soundBtn) return;
+      soundBtn.classList.toggle('is-sound-on', isEnabled);
+      soundBtn.setAttribute('aria-pressed', isEnabled ? 'true' : 'false');
+      soundBtn.setAttribute('aria-label', isEnabled ? '关闭冬夜声音' : '开启冬夜声音');
+      if (soundLabel) {
+        soundLabel.textContent = isEnabled ? '声音已开' : '开启声音';
+      }
+    }
+
+    function createSoftImpulseResponse(audioCtx, durationSec) {
+      var rate = audioCtx.sampleRate;
+      var len = Math.floor(rate * durationSec);
+      var impulse = audioCtx.createBuffer(2, len, rate);
+      for (var ch = 0; ch < 2; ch++) {
+        var data = impulse.getChannelData(ch);
+        var last = 0;
+        for (var i = 0; i < len; i++) {
+          var decay = Math.pow(1 - i / len, 2.75);
+          // Warm low-passed stereo tail so notes feel snowy and spacious, never metallic
+          var white = (Math.random() * 2 - 1) * decay;
+          last = last * 0.72 + white * 0.28;
+          data[i] = last;
+        }
+      }
+      return impulse;
+    }
+
+    function createPinkNoiseBuffer(audioCtx, durationSec) {
+      var rate = audioCtx.sampleRate;
+      var len = Math.floor(rate * durationSec);
+      var buf = audioCtx.createBuffer(1, len, rate);
+      var out = buf.getChannelData(0);
+      var b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (var i = 0; i < len; i++) {
+        var white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.055;
+        b6 = white * 0.115926;
+      }
+      return buf;
+    }
+
+    function initAudioGraph() {
+      if (ctx || !AudioCtx) return false;
+      try {
+        ctx = new AudioCtx();
+
+        // Warm master chain: gentle high-shelf damping + master volume
+        var masterTone = ctx.createBiquadFilter();
+        masterTone.type = 'lowpass';
+        masterTone.frequency.value = 5400;
+
+        masterGain = ctx.createGain();
+        masterGain.gain.value = 0.0001;
+
+        masterTone.connect(masterGain);
+        masterGain.connect(ctx.destination);
+
+        // Soft stereo reverb bus
+        reverbNode = ctx.createConvolver();
+        reverbNode.buffer = createSoftImpulseResponse(ctx, 2.5);
+        var reverbGain = ctx.createGain();
+        reverbGain.gain.value = 0.42;
+        reverbNode.connect(reverbGain);
+        reverbGain.connect(masterTone);
+
+        // Dry bus directly into master tone
+        reverbNode.dryBus = masterTone;
+
+        // Layer 1: Soft continuous winter night wind
+        noiseBuffer = createPinkNoiseBuffer(ctx, 4.0);
+        var windSrc = ctx.createBufferSource();
+        windSrc.buffer = noiseBuffer;
+        windSrc.loop = true;
+
+        windFilter = ctx.createBiquadFilter();
+        windFilter.type = 'bandpass';
+        windFilter.frequency.value = 320;
+        windFilter.Q.value = 1.15;
+
+        windGain = ctx.createGain();
+        windGain.gain.value = 0.036;
+
+        windSrc.connect(windFilter);
+        windFilter.connect(windGain);
+        windGain.connect(masterTone);
+        windSrc.start();
+
+        // Layer 2: Held snow-vortex harmonic shimmer (silent until long-press)
+        vortexOscA = ctx.createOscillator();
+        vortexOscB = ctx.createOscillator();
+        vortexOscA.type = 'sine';
+        vortexOscB.type = 'triangle';
+        vortexOscA.frequency.value = 587.33; // D5
+        vortexOscB.frequency.value = 882.4;  // A5 subtly detuned
+
+        vortexFilter = ctx.createBiquadFilter();
+        vortexFilter.type = 'lowpass';
+        vortexFilter.frequency.value = 600;
+
+        vortexGain = ctx.createGain();
+        vortexGain.gain.value = 0.0001;
+
+        vortexOscA.connect(vortexFilter);
+        vortexOscB.connect(vortexFilter);
+        vortexFilter.connect(vortexGain);
+        vortexGain.connect(reverbNode);
+        vortexGain.connect(masterTone);
+        vortexOscA.start();
+        vortexOscB.start();
+
+        return true;
+      } catch (err) {
+        ctx = null;
+        return false;
+      }
+    }
+
+    function setMasterVolume(target, rampSec) {
+      if (!ctx || !masterGain) return;
+      var now = ctx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setTargetAtTime(Math.max(0.0001, target), now, rampSec || 0.18);
+    }
+
+    function playFeltTone(freq, delaySec, volume, durationSec, shimmer) {
+      if (!ctx || !isEnabled || isTabHidden) return;
+      var t0 = ctx.currentTime + (delaySec || 0);
+      var dur = durationSec || 2.8;
+      var vol = volume || 0.06;
+
+      var osc = ctx.createOscillator();
+      var overtone = ctx.createOscillator();
+      var noteGain = ctx.createGain();
+      var overtoneGain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(freq * (shimmer ? 3.0 : 2.0), t0);
+
+      overtoneGain.gain.setValueAtTime(shimmer ? 0.09 : 0.16, t0);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 0.48);
+
+      noteGain.gain.setValueAtTime(0.0001, t0);
+      noteGain.gain.linearRampToValueAtTime(vol, t0 + 0.022);
+      noteGain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(noteGain);
+      overtone.connect(overtoneGain);
+      overtoneGain.connect(noteGain);
+
+      noteGain.connect(reverbNode.dryBus);
+      noteGain.connect(reverbNode);
+
+      osc.start(t0);
+      overtone.start(t0);
+      osc.stop(t0 + dur + 0.05);
+      overtone.stop(t0 + dur + 0.05);
+    }
+
+    function enableSound() {
+      if (!AudioCtx) return;
+      if (!ctx && !initAudioGraph()) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume();
+      }
+      isEnabled = true;
+      userExplicitlyMuted = false;
+      syncButtonUI();
+      if (!isTabHidden) {
+        setMasterVolume(0.62, 0.25);
+      }
+    }
+
+    function disableSound(byUser) {
+      isEnabled = false;
+      if (byUser) userExplicitlyMuted = true;
+      syncButtonUI();
+      setMasterVolume(0.0001, 0.12);
+      if (vortexGain && ctx) {
+        vortexGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.06);
+      }
+    }
+
+    if (soundBtn) {
+      soundBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (isEnabled) {
+          disableSound(true);
+        } else {
+          enableSound();
+          // Gentle confirmation bell note when user manually toggles sound on
+          playFeltTone(523.25, 0.03, 0.065, 2.2, true);
+          playFeltTone(783.99, 0.14, 0.05, 2.4, true);
+        }
+      });
+    }
+
+    syncButtonUI();
+
+    return {
+      unlockOnGesture: function () {
+        if (userExplicitlyMuted) return;
+        if (!isEnabled) {
+          enableSound();
+        } else if (ctx && ctx.state === 'suspended') {
+          ctx.resume();
+        }
+      },
+
+      setSuspended: function (hidden) {
+        isTabHidden = hidden;
+        if (!ctx || !isEnabled) return;
+        if (hidden) {
+          setMasterVolume(0.0001, 0.12);
+        } else {
+          if (ctx.state === 'suspended') ctx.resume();
+          setMasterVolume(0.62, 0.25);
+        }
+      },
+
+      playHeartChime: function () {
+        if (!ctx || !isEnabled || isTabHidden) return;
+        var triad = HEART_CHORDS[chimeStep % HEART_CHORDS.length];
+        chimeStep++;
+        playFeltTone(triad[0], 0.0, 0.085, 2.8, false);
+        playFeltTone(triad[1], 0.09, 0.075, 3.0, true);
+        playFeltTone(triad[2], 0.19, 0.068, 3.3, true);
+      },
+
+      playMoonMeteor: function () {
+        if (!ctx || !isEnabled || isTabHidden) return;
+        // High silver lunar bell
+        playFeltTone(880.0, 0.0, 0.068, 3.2, true);
+        playFeltTone(1318.5, 0.08, 0.045, 2.8, true);
+
+        // Airy descending shooting-star shimmer sweep
+        if (noiseBuffer) {
+          var now = ctx.currentTime;
+          var src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          var bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.value = 4.2;
+          bp.frequency.setValueAtTime(2200, now);
+          bp.frequency.exponentialRampToValueAtTime(640, now + 0.85);
+
+          var g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.075, now + 0.12);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.92);
+
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(reverbNode);
+          src.start(now);
+          src.stop(now + 0.95);
+        }
+      },
+
+      playCabinWarmth: function () {
+        if (!ctx || !isEnabled || isTabHidden) return;
+        // Warm cozy wooden hearth chord
+        playFeltTone(174.61, 0.0, 0.085, 3.4, false);
+        playFeltTone(261.63, 0.06, 0.07, 3.0, false);
+        playFeltTone(440.0, 0.13, 0.058, 2.8, false);
+
+        // Subtle soft fireplace hearth crackle micro-pops
+        if (noiseBuffer) {
+          var now = ctx.currentTime;
+          for (var c = 0; c < 7; c++) {
+            var delay = 0.06 + c * 0.14 + Math.random() * 0.12;
+            var popSrc = ctx.createBufferSource();
+            popSrc.buffer = noiseBuffer;
+            var hp = ctx.createBiquadFilter();
+            hp.type = 'bandpass';
+            hp.frequency.value = 1400 + Math.random() * 1800;
+            hp.Q.value = 2.5;
+
+            var popGain = ctx.createGain();
+            var tPop = now + delay;
+            popGain.gain.setValueAtTime(0.0001, tPop);
+            popGain.gain.linearRampToValueAtTime(0.032 + Math.random() * 0.025, tPop + 0.005);
+            popGain.gain.exponentialRampToValueAtTime(0.0001, tPop + 0.045);
+
+            popSrc.connect(hp);
+            hp.connect(popGain);
+            popGain.connect(reverbNode.dryBus);
+            popSrc.start(tPop, Math.random() * 2.5, 0.06);
+          }
+        }
+      },
+
+      playVortexRelease: function () {
+        if (!ctx || !isEnabled || isTabHidden) return;
+        if (vortexGain) {
+          vortexGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.07);
+        }
+        // Cascading starlight harp arpeggio as the snow blossoms outward
+        var notes = [523.25, 587.33, 698.46, 880.0, 1046.5];
+        for (var i = 0; i < notes.length; i++) {
+          playFeltTone(notes[i], i * 0.055, 0.062 - i * 0.006, 2.9, true);
+        }
+      },
+
+      update: function (dt, elapsed, pointerSpeed, vortexStrength) {
+        if (!ctx || !isEnabled || isTabHidden) return;
+        var now = ctx.currentTime;
+
+        // Gentle breathing winter breeze lifted smoothly by pointer motion
+        var speedBoost = Math.min(1.0, pointerSpeed * 0.22);
+        var windBreath = Math.sin(elapsed * 0.35) * 65 + Math.cos(elapsed * 0.19) * 35;
+        windFilter.frequency.setTargetAtTime(300 + windBreath + speedBoost * 460, now, 0.16);
+        windGain.gain.setTargetAtTime(0.034 + speedBoost * 0.055, now, 0.16);
+
+        // Held vortex crystalline harmonic swell
+        if (vortexStrength > 0.01) {
+          vortexFilter.frequency.setTargetAtTime(520 + vortexStrength * 1450, now, 0.12);
+          vortexGain.gain.setTargetAtTime(0.012 + vortexStrength * 0.048, now, 0.12);
+        } else {
+          vortexGain.gain.setTargetAtTime(0.0001, now, 0.09);
+        }
+
+        // Quiet unhurried winter music-box / felt-piano ambient notes
+        nextNoteTimer -= dt;
+        if (nextNoteTimer <= 0) {
+          nextNoteTimer = 3.2 + Math.random() * 2.4;
+          var mainNote = MELODY_NOTES[Math.floor(Math.random() * MELODY_NOTES.length)];
+          playFeltTone(mainNote, 0, 0.042 + Math.random() * 0.018, 3.6, Math.random() > 0.45);
+          if (Math.random() < 0.42) {
+            var bass = BASS_NOTES[Math.floor(Math.random() * BASS_NOTES.length)];
+            playFeltTone(bass, 0.12, 0.038, 4.4, false);
+          }
         }
       }
     };
@@ -630,7 +804,8 @@
     if (hasInitialized || typeof window.THREE === 'undefined') return;
     hasInitialized = true;
 
-    var ui = initConfessionUI();
+    var ui = initInteractionUI();
+    var audio = createWinterAudio();
     var canvas = document.getElementById('snowy-canvas');
     var stage = document.getElementById('scene-stage');
     var prefersReducedMotion =
@@ -2167,6 +2342,7 @@
 
     function triggerMoonReaction() {
       ui.recordInteraction();
+      audio.playMoonMeteor();
       moonPulseAge = 0;
       launchShootingStar(true);
       // Emit subtle silver lunar shimmer near the moon
@@ -2189,6 +2365,7 @@
 
     function triggerCabinReaction() {
       ui.recordInteraction();
+      audio.playCabinWarmth();
       cabinWarmthBurst = 1.0;
       cabinRippleAge = 0;
 
@@ -2271,6 +2448,7 @@
     function releaseVortexBurst() {
       if (!vortexState.active) return;
       ui.recordInteraction();
+      audio.playVortexRelease();
       var cx = vortexState.center.x;
       var cy = vortexState.center.y;
       var cz = vortexState.center.z;
@@ -2316,6 +2494,7 @@
 
     function spawnHeartAtClientPos(clientX, clientY) {
       ui.recordInteraction();
+      audio.playHeartChime();
 
       if (!projectClientToFocalPlane(clientX, clientY, intersectPoint)) {
         return;
@@ -2589,7 +2768,7 @@
     var lastTrailEmitMs = 0;
 
     function isInteractiveUiTarget(target) {
-      return !!(target && target.closest && target.closest('#customize-btn, #customize-modal'));
+      return !!(target && target.closest && target.closest('#sound-btn'));
     }
 
     function cancelLongPressTimer() {
@@ -2655,7 +2834,6 @@
     }
 
     stage.addEventListener('pointermove', function (e) {
-      if (ui.isModalOpen()) return;
       updatePointerState(e.clientX, e.clientY, true);
 
       if (pointerDownInfo && !vortexState.active) {
@@ -2668,7 +2846,8 @@
     }, { passive: true });
 
     stage.addEventListener('pointerdown', function (e) {
-      if (ui.isModalOpen() || isInteractiveUiTarget(e.target)) return;
+      if (isInteractiveUiTarget(e.target)) return;
+      audio.unlockOnGesture();
       updatePointerState(e.clientX, e.clientY, false);
 
       pointerDownInfo = {
@@ -2682,7 +2861,7 @@
       var startX = e.clientX;
       var startY = e.clientY;
       longPressTimer = window.setTimeout(function () {
-        if (!pointerDownInfo || ui.isModalOpen()) return;
+        if (!pointerDownInfo) return;
         if (hoveringMoon || hoveringCabin) return;
         if (startVortexAtClientPos(startX, startY)) {
           suppressNextClick = true;
@@ -2702,7 +2881,7 @@
         return;
       }
 
-      if (!pointerDownInfo || ui.isModalOpen() || isInteractiveUiTarget(e.target)) {
+      if (!pointerDownInfo || isInteractiveUiTarget(e.target)) {
         pointerDownInfo = null;
         return;
       }
@@ -2726,7 +2905,8 @@
 
     // Fallback click listener (deduped via lastTapActionMs & suppressNextClick)
     stage.addEventListener('click', function (e) {
-      if (suppressNextClick || ui.isModalOpen() || isInteractiveUiTarget(e.target)) return;
+      if (suppressNextClick || isInteractiveUiTarget(e.target)) return;
+      audio.unlockOnGesture();
       handleSceneTap(e.clientX, e.clientY);
     });
 
@@ -2823,8 +3003,10 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         isPaused = true;
+        audio.setSuspended(true);
       } else {
         isPaused = false;
+        audio.setSuspended(false);
         clock.getDelta();
       }
     });
@@ -2836,6 +3018,9 @@
       var dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
       monitorPerformance(dt);
+
+      var pointerSpeed = Math.sqrt(pointerVel.x * pointerVel.x + pointerVel.y * pointerVel.y);
+      audio.update(dt, elapsed, pointerSpeed, vortexState.active ? vortexState.strength : 0);
 
       skyUniforms.uTime.value = elapsed;
       starUniforms.uTime.value = elapsed;
