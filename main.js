@@ -98,382 +98,173 @@
     };
   }
 
-  function createWinterAudio() {
-    var soundBtn = document.getElementById('sound-btn');
-    var soundLabel = document.getElementById('sound-btn-label');
+  var bgmInitialized = false;
 
-    var AudioCtx = window.AudioContext || window.webkitAudioContext;
-    var ctx = null;
-    var masterGain = null;
-    var reverbNode = null;
-    var windFilter = null;
-    var windGain = null;
-    var vortexOscA = null;
-    var vortexOscB = null;
-    var vortexFilter = null;
-    var vortexGain = null;
-    var noiseBuffer = null;
+  function initBgmPlayer() {
+    if (bgmInitialized) return;
+    bgmInitialized = true;
 
-    var isEnabled = false;
-    var userExplicitlyMuted = false;
-    var isTabHidden = false;
-    var nextNoteTimer = 1.4;
-    var chimeStep = 0;
+    var bgm = document.getElementById('bgm-audio');
+    var musicBtn = document.getElementById('music-btn');
+    if (!bgm) return;
 
-    // Warm F major / D minor pentatonic frequencies for a quiet nostalgic winter mood
-    var MELODY_NOTES = [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0];
-    var BASS_NOTES = [174.61, 146.83, 130.81, 116.54];
-    var HEART_CHORDS = [
-      [523.25, 659.25, 783.99],
-      [587.33, 783.99, 1046.5],
-      [698.46, 880.0, 1046.5],
-      [523.25, 698.46, 880.0]
-    ];
+    var TARGET_VOLUME = 0.5;
+    var FADE_IN_MS = 2000;
+    var FADE_OUT_MS = 200;
 
-    function syncButtonUI() {
-      if (!soundBtn) return;
-      soundBtn.classList.toggle('is-sound-on', isEnabled);
-      soundBtn.setAttribute('aria-pressed', isEnabled ? 'true' : 'false');
-      soundBtn.setAttribute('aria-label', isEnabled ? '关闭冬夜声音' : '开启冬夜声音');
-      if (soundLabel) {
-        soundLabel.textContent = isEnabled ? '声音已开' : '开启声音';
+    bgm.loop = true;
+    bgm.volume = 0;
+
+    var isPlaying = false;
+    var userPaused = false;
+    var hasStartedOnce = false;
+    var fadeRafId = 0;
+
+    function syncButtonState() {
+      if (!musicBtn) return;
+      musicBtn.classList.toggle('is-playing', isPlaying);
+      musicBtn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
+      musicBtn.setAttribute('aria-label', isPlaying ? '暂停背景音乐' : '播放背景音乐');
+    }
+
+    function cancelFade() {
+      if (fadeRafId) {
+        window.cancelAnimationFrame(fadeRafId);
+        fadeRafId = 0;
       }
     }
 
-    function createSoftImpulseResponse(audioCtx, durationSec) {
-      var rate = audioCtx.sampleRate;
-      var len = Math.floor(rate * durationSec);
-      var impulse = audioCtx.createBuffer(2, len, rate);
-      for (var ch = 0; ch < 2; ch++) {
-        var data = impulse.getChannelData(ch);
-        var last = 0;
-        for (var i = 0; i < len; i++) {
-          var decay = Math.pow(1 - i / len, 2.75);
-          // Warm low-passed stereo tail so notes feel snowy and spacious, never metallic
-          var white = (Math.random() * 2 - 1) * decay;
-          last = last * 0.72 + white * 0.28;
-          data[i] = last;
+    function fadeVolumeTo(targetVol, durationMs, onDone) {
+      cancelFade();
+      var startVol = bgm.volume;
+      var startTime = performance.now();
+
+      function step(now) {
+        var progress = Math.min(1, (now - startTime) / Math.max(1, durationMs));
+        var eased = 1 - Math.pow(1 - progress, 2.2);
+        try {
+          bgm.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * eased));
+        } catch (e) {
+          // Ignore read-only volume on iOS Safari
+        }
+        if (progress < 1) {
+          fadeRafId = window.requestAnimationFrame(step);
+        } else {
+          fadeRafId = 0;
+          if (onDone) onDone();
         }
       }
-      return impulse;
+
+      fadeRafId = window.requestAnimationFrame(step);
     }
 
-    function createPinkNoiseBuffer(audioCtx, durationSec) {
-      var rate = audioCtx.sampleRate;
-      var len = Math.floor(rate * durationSec);
-      var buf = audioCtx.createBuffer(1, len, rate);
-      var out = buf.getChannelData(0);
-      var b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-      for (var i = 0; i < len; i++) {
-        var white = Math.random() * 2 - 1;
-        b0 = 0.99886 * b0 + white * 0.0555179;
-        b1 = 0.99332 * b1 + white * 0.0750759;
-        b2 = 0.96900 * b2 + white * 0.1538520;
-        b3 = 0.86650 * b3 + white * 0.3104856;
-        b4 = 0.55000 * b4 + white * 0.5329522;
-        b5 = -0.7616 * b5 - white * 0.0168980;
-        out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.055;
-        b6 = white * 0.115926;
-      }
-      return buf;
+    function removeUnlockListeners() {
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('touchstart', handleFirstGesture, true);
+      window.removeEventListener('click', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
     }
 
-    function initAudioGraph() {
-      if (ctx || !AudioCtx) return false;
+    function startPlayback(useFullFade) {
+      if (userPaused) return;
+      cancelFade();
       try {
-        ctx = new AudioCtx();
+        if (!hasStartedOnce || bgm.paused) {
+          bgm.volume = 0;
+        }
+      } catch (e) {
+        // Ignore read-only volume
+      }
 
-        // Warm master chain: gentle high-shelf damping + master volume
-        var masterTone = ctx.createBiquadFilter();
-        masterTone.type = 'lowpass';
-        masterTone.frequency.value = 5400;
+      var playPromise;
+      try {
+        playPromise = bgm.play();
+      } catch (e) {
+        return;
+      }
 
-        masterGain = ctx.createGain();
-        masterGain.gain.value = 0.0001;
+      var onPlaySuccess = function () {
+        isPlaying = true;
+        hasStartedOnce = true;
+        removeUnlockListeners();
+        syncButtonState();
+        fadeVolumeTo(TARGET_VOLUME, useFullFade ? FADE_IN_MS : 900);
+      };
 
-        masterTone.connect(masterGain);
-        masterGain.connect(ctx.destination);
-
-        // Soft stereo reverb bus
-        reverbNode = ctx.createConvolver();
-        reverbNode.buffer = createSoftImpulseResponse(ctx, 2.5);
-        var reverbGain = ctx.createGain();
-        reverbGain.gain.value = 0.42;
-        reverbNode.connect(reverbGain);
-        reverbGain.connect(masterTone);
-
-        // Dry bus directly into master tone
-        reverbNode.dryBus = masterTone;
-
-        // Layer 1: Soft continuous winter night wind
-        noiseBuffer = createPinkNoiseBuffer(ctx, 4.0);
-        var windSrc = ctx.createBufferSource();
-        windSrc.buffer = noiseBuffer;
-        windSrc.loop = true;
-
-        windFilter = ctx.createBiquadFilter();
-        windFilter.type = 'bandpass';
-        windFilter.frequency.value = 320;
-        windFilter.Q.value = 1.15;
-
-        windGain = ctx.createGain();
-        windGain.gain.value = 0.036;
-
-        windSrc.connect(windFilter);
-        windFilter.connect(windGain);
-        windGain.connect(masterTone);
-        windSrc.start();
-
-        // Layer 2: Held snow-vortex harmonic shimmer (silent until long-press)
-        vortexOscA = ctx.createOscillator();
-        vortexOscB = ctx.createOscillator();
-        vortexOscA.type = 'sine';
-        vortexOscB.type = 'triangle';
-        vortexOscA.frequency.value = 587.33; // D5
-        vortexOscB.frequency.value = 882.4;  // A5 subtly detuned
-
-        vortexFilter = ctx.createBiquadFilter();
-        vortexFilter.type = 'lowpass';
-        vortexFilter.frequency.value = 600;
-
-        vortexGain = ctx.createGain();
-        vortexGain.gain.value = 0.0001;
-
-        vortexOscA.connect(vortexFilter);
-        vortexOscB.connect(vortexFilter);
-        vortexFilter.connect(vortexGain);
-        vortexGain.connect(reverbNode);
-        vortexGain.connect(masterTone);
-        vortexOscA.start();
-        vortexOscB.start();
-
-        return true;
-      } catch (err) {
-        ctx = null;
-        return false;
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(onPlaySuccess).catch(function () {
+          // Silently wait for the first user gesture when autoplay is blocked
+          isPlaying = false;
+          syncButtonState();
+        });
+      } else {
+        onPlaySuccess();
       }
     }
 
-    function setMasterVolume(target, rampSec) {
-      if (!ctx || !masterGain) return;
-      var now = ctx.currentTime;
-      masterGain.gain.cancelScheduledValues(now);
-      masterGain.gain.setTargetAtTime(Math.max(0.0001, target), now, rampSec || 0.18);
+    function pausePlayback() {
+      userPaused = true;
+      isPlaying = false;
+      removeUnlockListeners();
+      syncButtonState();
+      fadeVolumeTo(0, FADE_OUT_MS, function () {
+        bgm.pause();
+      });
     }
 
-    function playFeltTone(freq, delaySec, volume, durationSec, shimmer) {
-      if (!ctx || !isEnabled || isTabHidden) return;
-      var t0 = ctx.currentTime + (delaySec || 0);
-      var dur = durationSec || 2.8;
-      var vol = volume || 0.06;
-
-      var osc = ctx.createOscillator();
-      var overtone = ctx.createOscillator();
-      var noteGain = ctx.createGain();
-      var overtoneGain = ctx.createGain();
-
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, t0);
-
-      overtone.type = 'sine';
-      overtone.frequency.setValueAtTime(freq * (shimmer ? 3.0 : 2.0), t0);
-
-      overtoneGain.gain.setValueAtTime(shimmer ? 0.09 : 0.16, t0);
-      overtoneGain.gain.exponentialRampToValueAtTime(0.001, t0 + dur * 0.48);
-
-      noteGain.gain.setValueAtTime(0.0001, t0);
-      noteGain.gain.linearRampToValueAtTime(vol, t0 + 0.022);
-      noteGain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-
-      osc.connect(noteGain);
-      overtone.connect(overtoneGain);
-      overtoneGain.connect(noteGain);
-
-      noteGain.connect(reverbNode.dryBus);
-      noteGain.connect(reverbNode);
-
-      osc.start(t0);
-      overtone.start(t0);
-      osc.stop(t0 + dur + 0.05);
-      overtone.stop(t0 + dur + 0.05);
-    }
-
-    function enableSound() {
-      if (!AudioCtx) return;
-      if (!ctx && !initAudioGraph()) return;
-      if (ctx.state === 'suspended') {
-        ctx.resume();
+    function handleFirstGesture(e) {
+      if (userPaused || isPlaying) {
+        removeUnlockListeners();
+        return;
       }
-      isEnabled = true;
-      userExplicitlyMuted = false;
-      syncButtonUI();
-      if (!isTabHidden) {
-        setMasterVolume(0.62, 0.25);
+      if (e && e.target && e.target.closest && e.target.closest('#music-btn')) {
+        return;
       }
+      startPlayback(true);
     }
 
-    function disableSound(byUser) {
-      isEnabled = false;
-      if (byUser) userExplicitlyMuted = true;
-      syncButtonUI();
-      setMasterVolume(0.0001, 0.12);
-      if (vortexGain && ctx) {
-        vortexGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.06);
-      }
-    }
+    // Attach silent first-gesture unlock listeners as fallback if autoplay is blocked
+    window.addEventListener('pointerdown', handleFirstGesture, { capture: true, passive: true });
+    window.addEventListener('touchstart', handleFirstGesture, { capture: true, passive: true });
+    window.addEventListener('click', handleFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { capture: true, passive: true });
 
-    if (soundBtn) {
-      soundBtn.addEventListener('click', function (e) {
+    // Support WeChat in-app browser seamless playback unlock
+    document.addEventListener('WeixinJSBridgeReady', function () {
+      if (!userPaused && !isPlaying) {
+        startPlayback(true);
+      }
+    }, false);
+
+    if (musicBtn) {
+      musicBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (isEnabled) {
-          disableSound(true);
+        if (isPlaying) {
+          pausePlayback();
         } else {
-          enableSound();
-          // Gentle confirmation bell note when user manually toggles sound on
-          playFeltTone(523.25, 0.03, 0.065, 2.2, true);
-          playFeltTone(783.99, 0.14, 0.05, 2.4, true);
+          userPaused = false;
+          startPlayback(!hasStartedOnce);
         }
       });
     }
 
-    syncButtonUI();
-
-    return {
-      unlockOnGesture: function () {
-        if (userExplicitlyMuted) return;
-        if (!isEnabled) {
-          enableSound();
-        } else if (ctx && ctx.state === 'suspended') {
-          ctx.resume();
-        }
-      },
-
-      setSuspended: function (hidden) {
-        isTabHidden = hidden;
-        if (!ctx || !isEnabled) return;
-        if (hidden) {
-          setMasterVolume(0.0001, 0.12);
-        } else {
-          if (ctx.state === 'suspended') ctx.resume();
-          setMasterVolume(0.62, 0.25);
-        }
-      },
-
-      playHeartChime: function () {
-        if (!ctx || !isEnabled || isTabHidden) return;
-        var triad = HEART_CHORDS[chimeStep % HEART_CHORDS.length];
-        chimeStep++;
-        playFeltTone(triad[0], 0.0, 0.085, 2.8, false);
-        playFeltTone(triad[1], 0.09, 0.075, 3.0, true);
-        playFeltTone(triad[2], 0.19, 0.068, 3.3, true);
-      },
-
-      playMoonMeteor: function () {
-        if (!ctx || !isEnabled || isTabHidden) return;
-        // High silver lunar bell
-        playFeltTone(880.0, 0.0, 0.068, 3.2, true);
-        playFeltTone(1318.5, 0.08, 0.045, 2.8, true);
-
-        // Airy descending shooting-star shimmer sweep
-        if (noiseBuffer) {
-          var now = ctx.currentTime;
-          var src = ctx.createBufferSource();
-          src.buffer = noiseBuffer;
-          var bp = ctx.createBiquadFilter();
-          bp.type = 'bandpass';
-          bp.Q.value = 4.2;
-          bp.frequency.setValueAtTime(2200, now);
-          bp.frequency.exponentialRampToValueAtTime(640, now + 0.85);
-
-          var g = ctx.createGain();
-          g.gain.setValueAtTime(0.0001, now);
-          g.gain.linearRampToValueAtTime(0.075, now + 0.12);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.92);
-
-          src.connect(bp);
-          bp.connect(g);
-          g.connect(reverbNode);
-          src.start(now);
-          src.stop(now + 0.95);
-        }
-      },
-
-      playCabinWarmth: function () {
-        if (!ctx || !isEnabled || isTabHidden) return;
-        // Warm cozy wooden hearth chord
-        playFeltTone(174.61, 0.0, 0.085, 3.4, false);
-        playFeltTone(261.63, 0.06, 0.07, 3.0, false);
-        playFeltTone(440.0, 0.13, 0.058, 2.8, false);
-
-        // Subtle soft fireplace hearth crackle micro-pops
-        if (noiseBuffer) {
-          var now = ctx.currentTime;
-          for (var c = 0; c < 7; c++) {
-            var delay = 0.06 + c * 0.14 + Math.random() * 0.12;
-            var popSrc = ctx.createBufferSource();
-            popSrc.buffer = noiseBuffer;
-            var hp = ctx.createBiquadFilter();
-            hp.type = 'bandpass';
-            hp.frequency.value = 1400 + Math.random() * 1800;
-            hp.Q.value = 2.5;
-
-            var popGain = ctx.createGain();
-            var tPop = now + delay;
-            popGain.gain.setValueAtTime(0.0001, tPop);
-            popGain.gain.linearRampToValueAtTime(0.032 + Math.random() * 0.025, tPop + 0.005);
-            popGain.gain.exponentialRampToValueAtTime(0.0001, tPop + 0.045);
-
-            popSrc.connect(hp);
-            hp.connect(popGain);
-            popGain.connect(reverbNode.dryBus);
-            popSrc.start(tPop, Math.random() * 2.5, 0.06);
-          }
-        }
-      },
-
-      playVortexRelease: function () {
-        if (!ctx || !isEnabled || isTabHidden) return;
-        if (vortexGain) {
-          vortexGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.07);
-        }
-        // Cascading starlight harp arpeggio as the snow blossoms outward
-        var notes = [523.25, 587.33, 698.46, 880.0, 1046.5];
-        for (var i = 0; i < notes.length; i++) {
-          playFeltTone(notes[i], i * 0.055, 0.062 - i * 0.006, 2.9, true);
-        }
-      },
-
-      update: function (dt, elapsed, pointerSpeed, vortexStrength) {
-        if (!ctx || !isEnabled || isTabHidden) return;
-        var now = ctx.currentTime;
-
-        // Gentle breathing winter breeze lifted smoothly by pointer motion
-        var speedBoost = Math.min(1.0, pointerSpeed * 0.22);
-        var windBreath = Math.sin(elapsed * 0.35) * 65 + Math.cos(elapsed * 0.19) * 35;
-        windFilter.frequency.setTargetAtTime(300 + windBreath + speedBoost * 460, now, 0.16);
-        windGain.gain.setTargetAtTime(0.034 + speedBoost * 0.055, now, 0.16);
-
-        // Held vortex crystalline harmonic swell
-        if (vortexStrength > 0.01) {
-          vortexFilter.frequency.setTargetAtTime(520 + vortexStrength * 1450, now, 0.12);
-          vortexGain.gain.setTargetAtTime(0.012 + vortexStrength * 0.048, now, 0.12);
-        } else {
-          vortexGain.gain.setTargetAtTime(0.0001, now, 0.09);
-        }
-
-        // Quiet unhurried winter music-box / felt-piano ambient notes
-        nextNoteTimer -= dt;
-        if (nextNoteTimer <= 0) {
-          nextNoteTimer = 3.2 + Math.random() * 2.4;
-          var mainNote = MELODY_NOTES[Math.floor(Math.random() * MELODY_NOTES.length)];
-          playFeltTone(mainNote, 0, 0.042 + Math.random() * 0.018, 3.6, Math.random() > 0.45);
-          if (Math.random() < 0.42) {
-            var bass = BASS_NOTES[Math.floor(Math.random() * BASS_NOTES.length)];
-            playFeltTone(bass, 0.12, 0.038, 4.4, false);
-          }
-        }
+    bgm.addEventListener('pause', function () {
+      if (!fadeRafId && isPlaying) {
+        isPlaying = false;
+        syncButtonState();
       }
-    };
+    });
+
+    bgm.addEventListener('play', function () {
+      if (!isPlaying) {
+        isPlaying = true;
+        syncButtonState();
+      }
+    });
+
+    syncButtonState();
+    // Immediately try silent autoplay with 2-second fade-in on page load
+    startPlayback(true);
   }
 
   /* ========================================================================
@@ -805,7 +596,7 @@
     hasInitialized = true;
 
     var ui = initInteractionUI();
-    var audio = createWinterAudio();
+    initBgmPlayer();
     var canvas = document.getElementById('snowy-canvas');
     var stage = document.getElementById('scene-stage');
     var prefersReducedMotion =
@@ -2342,7 +2133,6 @@
 
     function triggerMoonReaction() {
       ui.recordInteraction();
-      audio.playMoonMeteor();
       moonPulseAge = 0;
       launchShootingStar(true);
       // Emit subtle silver lunar shimmer near the moon
@@ -2365,7 +2155,6 @@
 
     function triggerCabinReaction() {
       ui.recordInteraction();
-      audio.playCabinWarmth();
       cabinWarmthBurst = 1.0;
       cabinRippleAge = 0;
 
@@ -2448,7 +2237,6 @@
     function releaseVortexBurst() {
       if (!vortexState.active) return;
       ui.recordInteraction();
-      audio.playVortexRelease();
       var cx = vortexState.center.x;
       var cy = vortexState.center.y;
       var cz = vortexState.center.z;
@@ -2494,7 +2282,6 @@
 
     function spawnHeartAtClientPos(clientX, clientY) {
       ui.recordInteraction();
-      audio.playHeartChime();
 
       if (!projectClientToFocalPlane(clientX, clientY, intersectPoint)) {
         return;
@@ -2768,7 +2555,7 @@
     var lastTrailEmitMs = 0;
 
     function isInteractiveUiTarget(target) {
-      return !!(target && target.closest && target.closest('#sound-btn'));
+      return !!(target && target.closest && target.closest('#music-btn'));
     }
 
     function cancelLongPressTimer() {
@@ -2847,7 +2634,6 @@
 
     stage.addEventListener('pointerdown', function (e) {
       if (isInteractiveUiTarget(e.target)) return;
-      audio.unlockOnGesture();
       updatePointerState(e.clientX, e.clientY, false);
 
       pointerDownInfo = {
@@ -2906,7 +2692,6 @@
     // Fallback click listener (deduped via lastTapActionMs & suppressNextClick)
     stage.addEventListener('click', function (e) {
       if (suppressNextClick || isInteractiveUiTarget(e.target)) return;
-      audio.unlockOnGesture();
       handleSceneTap(e.clientX, e.clientY);
     });
 
@@ -3003,10 +2788,8 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         isPaused = true;
-        audio.setSuspended(true);
       } else {
         isPaused = false;
-        audio.setSuspended(false);
         clock.getDelta();
       }
     });
@@ -3018,9 +2801,6 @@
       var dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
       monitorPerformance(dt);
-
-      var pointerSpeed = Math.sqrt(pointerVel.x * pointerVel.x + pointerVel.y * pointerVel.y);
-      audio.update(dt, elapsed, pointerSpeed, vortexState.active ? vortexState.strength : 0);
 
       skyUniforms.uTime.value = elapsed;
       starUniforms.uTime.value = elapsed;
@@ -3292,11 +3072,16 @@
     });
   }
 
+  function bootApp() {
+    initBgmPlayer();
+    initSnowyNight();
+  }
+
   window.__initSnowyNight = initSnowyNight;
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initSnowyNight);
+    document.addEventListener('DOMContentLoaded', bootApp);
   } else {
-    initSnowyNight();
+    bootApp();
   }
 })();
