@@ -5,7 +5,6 @@
 :root {
   /* Core color tokens */
   --bg-night: #040a18;
-  --surface-panel: rgba(8, 17, 34, 0.9);
   --surface-control: rgba(7, 16, 33, 0.72);
   --surface-control-hover: rgba(12, 24, 48, 0.88);
   --border-subtle: rgba(186, 209, 242, 0.18);
@@ -18,8 +17,7 @@
   --font-serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 
-  /* Strictly 3 body font-size steps (all >= 14px; hero h1 exempt) */
-  --text-heading: 1.125rem;
+  /* Strictly 2 body font-size steps used here (all >= 14px; hero h1 exempt) */
   --text-body: 1rem;
   --text-sm: 0.875rem;
 
@@ -89,7 +87,7 @@ body {
 }
 
 /* ==========================================================================
-   Centered Romantic Confession (Placed in Open Upper-Center Night Sky)
+   Centered First-Snow Message (Placed in Open Upper-Center Night Sky)
    ========================================================================== */
 
 @keyframes confessionReveal {
@@ -141,17 +139,7 @@ body {
   animation: confessionReveal 1.6s var(--ease-out) 0.65s both;
 }
 
-.confession-container.is-replaying .confession-text,
-.confession-container.is-replaying .confession-sub {
-  animation: none;
-  opacity: 0;
-}
-
-.confession-sub:empty {
-  display: none;
-}
-
-/* Quiet bottom interaction cue with high contrast over grounded lower edge */
+/* Quiet bottom interaction cue over grounded lower edge */
 .interaction-hint {
   position: fixed;
   left: 50%;
@@ -187,7 +175,7 @@ body {
 }
 
 /* ==========================================================================
-   Single Minimal Floating Customization Control
+   Minimal Floating Sound Toggle Control
    ========================================================================== */
 
 .icon-action-btn {
@@ -231,220 +219,22 @@ body {
   transform: translateY(0);
 }
 
-/* ==========================================================================
-   Serene Dark-Navy Glass Customization Modal
-   ========================================================================== */
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(2, 6, 16, 0.58);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  opacity: 0;
-  transition: opacity 200ms var(--ease-out);
-}
-
-.modal-backdrop[hidden] {
+.icon-action-btn .icon-sound-on {
   display: none;
 }
 
-.modal-backdrop.is-open {
-  opacity: 1;
-}
-
-.modal-panel {
-  width: min(100%, 440px);
-  border-radius: 16px;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-panel);
-  box-shadow: 0 24px 64px rgba(1, 4, 12, 0.72);
-  padding: 24px 24px 22px;
-  transform: translateY(8px) scale(0.985);
-  transition: transform 220ms var(--ease-out);
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.modal-backdrop.is-open .modal-panel {
-  transform: translateY(0) scale(1);
-}
-
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
-}
-
-.modal-title {
-  font-family: var(--font-serif);
-  font-weight: 400;
-  font-size: var(--text-heading);
-  letter-spacing: 0.08em;
-  color: var(--text-primary);
-}
-
-.modal-close-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition:
-    background-color 180ms var(--ease-out),
-    color 180ms var(--ease-out);
-}
-
-.modal-close-btn:hover,
-.modal-close-btn:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-primary);
-  outline: none;
-}
-
-.modal-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.field-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.field-label {
-  font-size: var(--text-sm);
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
-.field-textarea,
-.field-input {
-  width: 100%;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle);
-  background: rgba(4, 10, 22, 0.72);
-  color: var(--text-primary);
-  font-family: var(--font-serif);
-  font-size: var(--text-body);
-  line-height: 1.6;
-  padding: 11px 14px;
-  transition:
-    border-color 180ms var(--ease-out),
-    background-color 180ms var(--ease-out);
-  resize: vertical;
-}
-
-.field-textarea {
-  min-height: 88px;
-}
-
-.field-textarea::placeholder,
-.field-input::placeholder {
-  color: rgba(184, 202, 228, 0.42);
-}
-
-.field-textarea:focus,
-.field-input:focus {
-  outline: none;
+.icon-action-btn.is-sound-on {
   border-color: var(--accent-warm-border);
-  background: rgba(5, 12, 26, 0.92);
-}
-
-.modal-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 6px;
-}
-
-.modal-links {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.text-action {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  cursor: pointer;
-  padding: 4px 0;
-  transition: color 180ms var(--ease-out);
-}
-
-.text-action:hover,
-.text-action:focus-visible {
   color: var(--text-primary);
-  outline: none;
 }
 
-.btn-primary {
-  height: 38px;
-  padding: 0 22px;
-  border-radius: 9px;
-  border: 1px solid var(--accent-warm-border);
-  background: rgba(240, 189, 116, 0.2);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-  transition:
-    background-color 180ms var(--ease-out),
-    border-color 180ms var(--ease-out);
+.icon-action-btn.is-sound-on .icon-sound-off {
+  display: none;
 }
 
-.btn-primary:hover,
-.btn-primary:focus-visible {
-  background: rgba(240, 189, 116, 0.32);
-  border-color: var(--accent-warm);
-  outline: none;
-}
-
-/* ==========================================================================
-   Toast Feedback & No-Script Fallback
-   ========================================================================== */
-
-.toast-message {
-  position: fixed;
-  left: 50%;
-  bottom: max(76px, calc(env(safe-area-inset-bottom, 20px) + 56px));
-  transform: translateX(-50%) translateY(8px);
-  z-index: 40;
-  padding: 9px 18px;
-  border-radius: 999px;
-  border: 1px solid var(--accent-warm-border);
-  background: var(--surface-panel);
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  pointer-events: none;
-  opacity: 0;
-  transition:
-    opacity 200ms var(--ease-out),
-    transform 200ms var(--ease-out);
-}
-
-.toast-message.is-visible {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
+.icon-action-btn.is-sound-on .icon-sound-on {
+  display: block;
+  color: var(--accent-warm);
 }
 
 .fallback-notice {
@@ -502,10 +292,6 @@ body {
     bottom: max(29px, env(safe-area-inset-bottom, 29px));
     letter-spacing: 0.04em;
   }
-
-  .modal-panel {
-    padding: 20px 18px 18px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -517,10 +303,7 @@ body {
   }
 
   .interaction-hint,
-  .icon-action-btn,
-  .modal-backdrop,
-  .modal-panel,
-  .toast-message {
+  .icon-action-btn {
     transition: none;
   }
 }
