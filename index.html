@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="description" content="初雪快乐，互动式冬夜落雪场景：深蓝夜空、圆月流星、远山雪松、暖黄灯光小木屋，附柔和冬夜声景与多点触控交互。" />
+  <meta name="description" content="初雪快乐，互动式冬夜落雪场景：深蓝夜空、圆月流星、远山雪松、暖黄灯光小木屋，伴随柔和冬夜背景音乐与多点触控交互。" />
   <meta name="theme-color" content="#040a18" />
   <title>初雪快乐 · Snowy Night</title>
 
@@ -34,26 +34,29 @@
     </p>
   </main>
 
-  <!-- Minimal floating winter sound toggle -->
+  <!-- Background music element referencing same-directory bgm.mp3 -->
+  <audio id="bgm-audio" src="./bgm.mp3" loop preload="auto" playsinline></audio>
+
+  <!-- Delicate top-right icon-only music toggle -->
   <button
-    id="sound-btn"
-    class="icon-action-btn"
+    id="music-btn"
+    class="music-toggle-btn"
     type="button"
     aria-pressed="false"
-    aria-label="开启冬夜声音"
-    title="开启或关闭声音"
+    aria-label="播放或暂停背景音乐"
+    title="播放 / 暂停音乐"
   >
-    <svg class="icon-sound-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-      <line x1="22" y1="9" x2="16" y2="15" />
-      <line x1="16" y1="9" x2="22" y2="15" />
+    <svg class="icon-music-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
     </svg>
-    <svg class="icon-sound-on" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+    <svg class="icon-music-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+      <line x1="3" y1="3" x2="21" y2="21" />
     </svg>
-    <span id="sound-btn-label" class="btn-label">开启声音</span>
   </button>
 
   <noscript>
