@@ -1,0 +1,526 @@
+/* ==========================================================================
+   Snowy Night: Midnight Ink, Moonlight Silver, and Cabin Hearth Palette
+   ========================================================================== */
+
+:root {
+  /* Core color tokens */
+  --bg-night: #040a18;
+  --surface-panel: rgba(8, 17, 34, 0.9);
+  --surface-control: rgba(7, 16, 33, 0.72);
+  --surface-control-hover: rgba(12, 24, 48, 0.88);
+  --border-subtle: rgba(186, 209, 242, 0.18);
+  --text-primary: #f3f6fc;
+  --text-muted: #b8cae4;
+  --accent-warm: #f0bd74;
+  --accent-warm-border: rgba(240, 189, 116, 0.56);
+
+  /* Strictly 2 font families */
+  --font-serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+
+  /* Strictly 3 body font-size steps (all >= 14px; hero h1 exempt) */
+  --text-heading: 1.125rem;
+  --text-body: 1rem;
+  --text-sm: 0.875rem;
+
+  /* Calibrated ease-out motion curve */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-night);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Full-bleed living WebGL canvas stage */
+.scene-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  touch-action: none;
+  cursor: pointer;
+}
+
+#snowy-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Peripheral night depth vignette + soft lower edge grounding for hint legibility */
+.vignette-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    linear-gradient(
+      to top,
+      rgba(3, 8, 20, 0.72) 0%,
+      rgba(3, 8, 20, 0.24) 14%,
+      rgba(3, 8, 20, 0) 32%
+    ),
+    radial-gradient(
+      ellipse 88% 82% at 50% 44%,
+      rgba(3, 8, 20, 0) 54%,
+      rgba(2, 6, 16, 0.44) 100%
+    );
+}
+
+/* ==========================================================================
+   Centered Romantic Confession (Placed in Open Upper-Center Night Sky)
+   ========================================================================== */
+
+@keyframes confessionReveal {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.confession-container {
+  position: fixed;
+  left: 50%;
+  top: 31%;
+  transform: translate(-50%, -50%);
+  width: min(86vw, 660px);
+  text-align: center;
+  pointer-events: none;
+  z-index: 5;
+  padding: 0 16px;
+}
+
+.confession-text {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(1.65rem, 3.1vw, 2.65rem);
+  line-height: 1.62;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+  white-space: pre-line;
+  text-shadow:
+    0 2px 20px rgba(2, 6, 18, 0.85),
+    0 0 36px rgba(178, 208, 246, 0.2);
+  animation: confessionReveal 1.7s var(--ease-out) 0.25s both;
+}
+
+.confession-sub {
+  margin-top: 0.9rem;
+  font-family: var(--font-serif);
+  font-weight: 300;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  text-shadow: 0 2px 14px rgba(2, 6, 18, 0.9);
+  animation: confessionReveal 1.6s var(--ease-out) 0.65s both;
+}
+
+.confession-container.is-replaying .confession-text,
+.confession-container.is-replaying .confession-sub {
+  animation: none;
+  opacity: 0;
+}
+
+.confession-sub:empty {
+  display: none;
+}
+
+/* Quiet bottom interaction cue with high contrast over grounded lower edge */
+.interaction-hint {
+  position: fixed;
+  left: 50%;
+  bottom: max(26px, env(safe-area-inset-bottom, 26px));
+  transform: translateX(-50%) translateY(6px);
+  z-index: 5;
+  pointer-events: none;
+  font-family: var(--font-serif);
+  font-size: var(--text-sm);
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  text-shadow: 0 1px 12px rgba(2, 6, 18, 0.95);
+  white-space: nowrap;
+  opacity: 0;
+  transition:
+    opacity 0.9s var(--ease-out),
+    transform 0.9s var(--ease-out);
+}
+
+.interaction-hint.is-visible {
+  opacity: 0.92;
+  transform: translateX(-50%) translateY(0);
+}
+
+.interaction-hint.is-soft {
+  opacity: 0.56;
+  transform: translateX(-50%) translateY(0);
+}
+
+.interaction-hint.is-dismissed {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-4px);
+}
+
+/* ==========================================================================
+   Single Minimal Floating Customization Control
+   ========================================================================== */
+
+.icon-action-btn {
+  position: fixed;
+  right: max(22px, env(safe-area-inset-right, 22px));
+  bottom: max(20px, env(safe-area-inset-bottom, 20px));
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-control);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background-color 200ms var(--ease-out),
+    border-color 200ms var(--ease-out),
+    color 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.icon-action-btn:hover,
+.icon-action-btn:focus-visible {
+  background: var(--surface-control-hover);
+  border-color: var(--accent-warm-border);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.icon-action-btn:active {
+  transform: translateY(0);
+}
+
+/* ==========================================================================
+   Serene Dark-Navy Glass Customization Modal
+   ========================================================================== */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(2, 6, 16, 0.58);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.modal-backdrop[hidden] {
+  display: none;
+}
+
+.modal-backdrop.is-open {
+  opacity: 1;
+}
+
+.modal-panel {
+  width: min(100%, 440px);
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+  box-shadow: 0 24px 64px rgba(1, 4, 12, 0.72);
+  padding: 24px 24px 22px;
+  transform: translateY(8px) scale(0.985);
+  transition: transform 220ms var(--ease-out);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.modal-backdrop.is-open .modal-panel {
+  transform: translateY(0) scale(1);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.modal-title {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: var(--text-heading);
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+}
+
+.modal-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease-out),
+    color 180ms var(--ease-out);
+}
+
+.modal-close-btn:hover,
+.modal-close-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field-label {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.field-textarea,
+.field-input {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(4, 10, 22, 0.72);
+  color: var(--text-primary);
+  font-family: var(--font-serif);
+  font-size: var(--text-body);
+  line-height: 1.6;
+  padding: 11px 14px;
+  transition:
+    border-color 180ms var(--ease-out),
+    background-color 180ms var(--ease-out);
+  resize: vertical;
+}
+
+.field-textarea {
+  min-height: 88px;
+}
+
+.field-textarea::placeholder,
+.field-input::placeholder {
+  color: rgba(184, 202, 228, 0.42);
+}
+
+.field-textarea:focus,
+.field-input:focus {
+  outline: none;
+  border-color: var(--accent-warm-border);
+  background: rgba(5, 12, 26, 0.92);
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.modal-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.text-action {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  padding: 4px 0;
+  transition: color 180ms var(--ease-out);
+}
+
+.text-action:hover,
+.text-action:focus-visible {
+  color: var(--text-primary);
+  outline: none;
+}
+
+.btn-primary {
+  height: 38px;
+  padding: 0 22px;
+  border-radius: 9px;
+  border: 1px solid var(--accent-warm-border);
+  background: rgba(240, 189, 116, 0.2);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
+}
+
+.btn-primary:hover,
+.btn-primary:focus-visible {
+  background: rgba(240, 189, 116, 0.32);
+  border-color: var(--accent-warm);
+  outline: none;
+}
+
+/* ==========================================================================
+   Toast Feedback & No-Script Fallback
+   ========================================================================== */
+
+.toast-message {
+  position: fixed;
+  left: 50%;
+  bottom: max(76px, calc(env(safe-area-inset-bottom, 20px) + 56px));
+  transform: translateX(-50%) translateY(8px);
+  z-index: 40;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-warm-border);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.toast-message.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.fallback-notice {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-night);
+  color: var(--text-primary);
+  font-family: var(--font-serif);
+  font-size: var(--text-body);
+  padding: 24px;
+  text-align: center;
+}
+
+/* ==========================================================================
+   Mobile Portrait Refinements (390x844 & Narrow Screens)
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  .confession-container {
+    top: 32%;
+    width: 92vw;
+    padding: 0 8px;
+  }
+
+  .confession-text {
+    font-size: clamp(1.22rem, 4.9vw, 1.68rem);
+    line-height: 1.68;
+    letter-spacing: 0.045em;
+  }
+
+  .confession-sub {
+    margin-top: 0.85rem;
+    font-size: var(--text-sm);
+    letter-spacing: 0.1em;
+  }
+
+  .icon-action-btn {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    justify-content: center;
+    right: max(18px, env(safe-area-inset-right, 18px));
+    bottom: max(18px, env(safe-area-inset-bottom, 18px));
+  }
+
+  .icon-action-btn .btn-label {
+    display: none;
+  }
+
+  .interaction-hint {
+    left: calc(50% - 14px);
+    bottom: max(29px, env(safe-area-inset-bottom, 29px));
+    letter-spacing: 0.04em;
+  }
+
+  .modal-panel {
+    padding: 20px 18px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confession-text,
+  .confession-sub {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .interaction-hint,
+  .icon-action-btn,
+  .modal-backdrop,
+  .modal-panel,
+  .toast-message {
+    transition: none;
+  }
+}
