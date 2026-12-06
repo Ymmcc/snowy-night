@@ -113,12 +113,17 @@
     var FADE_OUT_MS = 200;
 
     bgm.loop = true;
-    bgm.volume = 0;
+    try {
+      bgm.volume = 0;
+    } catch (e) {
+      // Ignore read-only volume on iOS Safari
+    }
 
     var isPlaying = false;
+    var isStarting = false;
     var userPaused = false;
     var hasStartedOnce = false;
-    var fadeRafId = 0;
+    var fadeTimerId = 0;
 
     function syncButtonState() {
       if (!musicBtn) return;
@@ -128,34 +133,38 @@
     }
 
     function cancelFade() {
-      if (fadeRafId) {
-        window.cancelAnimationFrame(fadeRafId);
-        fadeRafId = 0;
+      if (fadeTimerId) {
+        window.clearInterval(fadeTimerId);
+        fadeTimerId = 0;
       }
     }
 
     function fadeVolumeTo(targetVol, durationMs, onDone) {
       cancelFade();
-      var startVol = bgm.volume;
+      var startVol = 0;
+      try {
+        startVol = bgm.volume;
+      } catch (e) {
+        if (onDone) onDone();
+        return;
+      }
       var startTime = performance.now();
 
-      function step(now) {
-        var progress = Math.min(1, (now - startTime) / Math.max(1, durationMs));
+      fadeTimerId = window.setInterval(function () {
+        var progress = Math.min(1, (performance.now() - startTime) / Math.max(1, durationMs));
         var eased = 1 - Math.pow(1 - progress, 2.2);
         try {
           bgm.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * eased));
         } catch (e) {
-          // Ignore read-only volume on iOS Safari
+          cancelFade();
+          if (onDone) onDone();
+          return;
         }
-        if (progress < 1) {
-          fadeRafId = window.requestAnimationFrame(step);
-        } else {
-          fadeRafId = 0;
+        if (progress >= 1) {
+          cancelFade();
           if (onDone) onDone();
         }
-      }
-
-      fadeRafId = window.requestAnimationFrame(step);
+      }, 45);
     }
 
     function removeUnlockListeners() {
@@ -166,7 +175,8 @@
     }
 
     function startPlayback(useFullFade) {
-      if (userPaused) return;
+      if (userPaused || isPlaying || isStarting) return;
+      isStarting = true;
       cancelFade();
       try {
         if (!hasStartedOnce || bgm.paused) {
@@ -180,19 +190,26 @@
       try {
         playPromise = bgm.play();
       } catch (e) {
+        isStarting = false;
         return;
       }
 
       var onPlaySuccess = function () {
+        isStarting = false;
+        if (userPaused) {
+          bgm.pause();
+          return;
+        }
         isPlaying = true;
         hasStartedOnce = true;
         removeUnlockListeners();
         syncButtonState();
-        fadeVolumeTo(TARGET_VOLUME, useFullFade ? FADE_IN_MS : 900);
+        fadeVolumeTo(TARGET_VOLUME, useFullFade ? FADE_IN_MS : 800);
       };
 
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise.then(onPlaySuccess).catch(function () {
+          isStarting = false;
           // Silently wait for the first user gesture when autoplay is blocked
           isPlaying = false;
           syncButtonState();
@@ -204,6 +221,7 @@
 
     function pausePlayback() {
       userPaused = true;
+      isStarting = false;
       isPlaying = false;
       removeUnlockListeners();
       syncButtonState();
@@ -213,8 +231,8 @@
     }
 
     function handleFirstGesture(e) {
-      if (userPaused || isPlaying) {
-        removeUnlockListeners();
+      if (userPaused || isPlaying || isStarting) {
+        if (isPlaying || userPaused) removeUnlockListeners();
         return;
       }
       if (e && e.target && e.target.closest && e.target.closest('#music-btn')) {
@@ -249,14 +267,14 @@
     }
 
     bgm.addEventListener('pause', function () {
-      if (!fadeRafId && isPlaying) {
+      if (!fadeTimerId && isPlaying) {
         isPlaying = false;
         syncButtonState();
       }
     });
 
     bgm.addEventListener('play', function () {
-      if (!isPlaying) {
+      if (!isPlaying && !userPaused) {
         isPlaying = true;
         syncButtonState();
       }
