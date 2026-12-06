@@ -7,10 +7,10 @@
   <meta name="theme-color" content="#040a18" />
   <title>初雪快乐 · Snowy Night</title>
 
-  <!-- Single poetic serif family paired with native sans UI (2 font families total) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;500&display=swap" rel="stylesheet" />
+  <!-- Single poetic serif family paired with native sans UI (2 font families total; China-accessible mirror) -->
+  <link rel="preconnect" href="https://fonts.loli.net" />
+  <link rel="preconnect" href="https://gstatic.loli.net" crossorigin />
+  <link href="https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@300;400;500&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="./style.css" />
 </head>
@@ -102,11 +102,32 @@
     <div class="fallback-notice">请启用 JavaScript 以欣赏初雪冬夜场景。</div>
   </noscript>
 
-  <!-- Three.js CDN (UMD build works directly on file:// and HTTP without build tools) -->
-  <script
-    src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"
-    onerror="this.onerror=null;var s=document.createElement('script');s.src='https://unpkg.com/three@0.149.0/build/three.min.js';s.onload=function(){window.__initSnowyNight&&window.__initSnowyNight();};document.head.appendChild(s);"
-  ></script>
+  <!-- Three.js CDN with China-friendly primary + global/domestic fallbacks (no build tools needed) -->
+  <script>
+    (function () {
+      var urls = [
+        'https://s4.zstatic.net/ajax/libs/three.js/0.149.0/three.min.js',
+        'https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js',
+        'https://registry.npmmirror.com/three/0.149.0/files/build/three.min.js'
+      ];
+      var idx = 0;
+      function loadNext() {
+        if (window.THREE) {
+          if (window.__initSnowyNight) window.__initSnowyNight();
+          return;
+        }
+        if (idx >= urls.length) return;
+        var s = document.createElement('script');
+        s.src = urls[idx++];
+        s.onload = function () {
+          if (window.__initSnowyNight) window.__initSnowyNight();
+        };
+        s.onerror = loadNext;
+        document.head.appendChild(s);
+      }
+      loadNext();
+    })();
+  </script>
   <script src="./main.js"></script>
 </body>
 </html>
