@@ -5,7 +5,45 @@
      1. Configuration & Performance Presets
      ======================================================================== */
 
+  var CONFIG = {
+    opening: {
+      delaySec: 2.5,
+      fadeDurationSec: 1.5,
+      titleRevealRatio: 0.72
+    },
+    messages: {
+      star: '这颗星，只为你亮着。'
+    },
+    colors: {
+      horizonRose: 0x4b2944,
+      horizonViolet: 0x201d47,
+      auroraTeal: 0x2da698,
+      auroraViolet: 0x6c4899,
+      pinkSnow: 0xffb7ce,
+      dedicatedStar: 0xfff1c9,
+      footprintShadow: 0x091428,
+      footprintRim: 0x89acd4,
+      footprintWarm: 0xffc670,
+      windowDark: 0x131f33,
+      fireplaceTint: 0xff9234,
+      stringLightA: 0xffe49e,
+      stringLightB: 0xffb962
+    },
+    snow: {
+      pinkRatio: 0.05
+    },
+    smokeHeart: {
+      minIntervalSec: 25,
+      maxIntervalSec: 40,
+      durationSec: 5.2
+    },
+    chime: {
+      volume: 0.042
+    }
+  };
+
   var CABIN_POS = { x: 5.4, z: -10.5 };
+  var HERO_CEDAR_POS = { x: CABIN_POS.x + 4.35, z: CABIN_POS.z - 0.55 };
 
   var TIER_PRESETS = {
     high: {
@@ -18,7 +56,11 @@
       smokeCount: 24,
       maxDpr: 2.0,
       terrainSegX: 96,
-      terrainSegZ: 76
+      terrainSegZ: 76,
+      enableAurora: true,
+      treeStringBulbs: 11,
+      eaveFairyStep: 1,
+      footprintPairs: 9
     },
     medium: {
       snowCount: 1400,
@@ -30,7 +72,11 @@
       smokeCount: 18,
       maxDpr: 1.5,
       terrainSegX: 72,
-      terrainSegZ: 58
+      terrainSegZ: 58,
+      enableAurora: true,
+      treeStringBulbs: 8,
+      eaveFairyStep: 1,
+      footprintPairs: 8
     },
     low: {
       snowCount: 820,
@@ -42,7 +88,11 @@
       smokeCount: 14,
       maxDpr: 1.0,
       terrainSegX: 52,
-      terrainSegZ: 42
+      terrainSegZ: 42,
+      enableAurora: false,
+      treeStringBulbs: 5,
+      eaveFairyStep: 2,
+      footprintPairs: 6
     }
   };
 
@@ -70,20 +120,29 @@
   }
 
   /* ========================================================================
-     2. Quiet Interaction Hint & Generative Web Audio Winter Soundscape
+     2. Quiet Interaction Hint, Dedicated Star Message & BGM + Crystal Chime
      ======================================================================== */
 
-  function initInteractionUI() {
+  function initInteractionUI(prefersReducedMotion) {
     var hintEl = document.getElementById('interaction-hint');
+    var starMsgEl = document.getElementById('star-message');
     var interactionCount = 0;
+    var starMsgTimer = 0;
+
+    var hintDelayMs = prefersReducedMotion
+      ? 1600
+      : Math.round((CONFIG.opening.delaySec + CONFIG.opening.fadeDurationSec + 1.4) * 1000);
 
     window.setTimeout(function () {
       if (interactionCount === 0 && hintEl) {
         hintEl.classList.add('is-visible');
       }
-    }, 1800);
+    }, hintDelayMs);
 
     return {
+      revealTitle: function () {
+        document.documentElement.classList.remove('opening-pending');
+      },
       recordInteraction: function () {
         if (!hintEl) return;
         interactionCount++;
@@ -94,36 +153,57 @@
           hintEl.classList.remove('is-visible', 'is-soft');
           hintEl.classList.add('is-dismissed');
         }
+      },
+      showStarMessage: function (screenX, screenY) {
+        if (!starMsgEl) return;
+        starMsgEl.textContent = CONFIG.messages.star;
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var clampedX = Math.max(92, Math.min(vw - 92, screenX));
+        var clampedY = Math.max(66, Math.min(vh * 0.24, screenY + 22));
+        starMsgEl.style.left = clampedX + 'px';
+        starMsgEl.style.top = clampedY + 'px';
+        starMsgEl.classList.add('is-visible');
+
+        if (starMsgTimer) window.clearTimeout(starMsgTimer);
+        starMsgTimer = window.setTimeout(function () {
+          starMsgEl.classList.remove('is-visible');
+          starMsgTimer = 0;
+        }, 3600);
       }
     };
   }
 
-  var bgmInitialized = false;
+  var bgmController = null;
 
   function initBgmPlayer() {
-    if (bgmInitialized) return;
-    bgmInitialized = true;
+    if (bgmController) return bgmController;
 
     var bgm = document.getElementById('bgm-audio');
     var musicBtn = document.getElementById('music-btn');
-    if (!bgm) return;
+    var AudioCtx = window.AudioContext || window.webkitAudioContext;
+    var chimeCtx = null;
+    var chimeIndex = 0;
+    var CHIME_NOTES = [1046.5, 1174.66, 1318.51, 1567.98];
 
     var TARGET_VOLUME = 0.5;
     var FADE_IN_MS = 2000;
     var FADE_OUT_MS = 200;
-
-    bgm.loop = true;
-    try {
-      bgm.volume = 0;
-    } catch (e) {
-      // Ignore read-only volume on iOS Safari
-    }
 
     var isPlaying = false;
     var isStarting = false;
     var userPaused = false;
     var hasStartedOnce = false;
     var fadeTimerId = 0;
+
+    if (bgm) {
+      bgm.loop = true;
+      try {
+        bgm.volume = 0;
+      } catch (e) {
+        // Ignore read-only volume on iOS Safari
+      }
+    }
 
     function syncButtonState() {
       if (!musicBtn) return;
@@ -140,6 +220,10 @@
     }
 
     function fadeVolumeTo(targetVol, durationMs, onDone) {
+      if (!bgm) {
+        if (onDone) onDone();
+        return;
+      }
       cancelFade();
       var startVol = 0;
       try {
@@ -175,7 +259,7 @@
     }
 
     function startPlayback(useFullFade) {
-      if (userPaused || isPlaying || isStarting) return;
+      if (!bgm || userPaused || isPlaying || isStarting) return;
       isStarting = true;
       cancelFade();
       try {
@@ -210,7 +294,6 @@
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise.then(onPlaySuccess).catch(function () {
           isStarting = false;
-          // Silently wait for the first user gesture when autoplay is blocked
           isPlaying = false;
           syncButtonState();
         });
@@ -225,9 +308,11 @@
       isPlaying = false;
       removeUnlockListeners();
       syncButtonState();
-      fadeVolumeTo(0, FADE_OUT_MS, function () {
-        bgm.pause();
-      });
+      if (bgm) {
+        fadeVolumeTo(0, FADE_OUT_MS, function () {
+          bgm.pause();
+        });
+      }
     }
 
     function handleFirstGesture(e) {
@@ -241,13 +326,58 @@
       startPlayback(true);
     }
 
-    // Attach silent first-gesture unlock listeners as fallback if autoplay is blocked
+    // Soft Web Audio crystal wind-chime played when a snowflake heart forms (strictly muted when music is paused/muted)
+    function playHeartChime() {
+      if (userPaused || !isPlaying || !AudioCtx) return;
+      try {
+        if (!chimeCtx) {
+          chimeCtx = new AudioCtx();
+        }
+        if (chimeCtx.state === 'suspended') {
+          chimeCtx.resume();
+        }
+        var now = chimeCtx.currentTime;
+        var baseFreq = CHIME_NOTES[chimeIndex % CHIME_NOTES.length];
+        chimeIndex++;
+
+        var oscMain = chimeCtx.createOscillator();
+        var oscSpark = chimeCtx.createOscillator();
+        var gainMain = chimeCtx.createGain();
+        var gainSpark = chimeCtx.createGain();
+
+        oscMain.type = 'sine';
+        oscMain.frequency.setValueAtTime(baseFreq, now);
+        oscSpark.type = 'sine';
+        oscSpark.frequency.setValueAtTime(baseFreq * 2.0, now);
+
+        var peak = CONFIG.chime.volume;
+        gainMain.gain.setValueAtTime(0.0001, now);
+        gainMain.gain.linearRampToValueAtTime(peak, now + 0.015);
+        gainMain.gain.exponentialRampToValueAtTime(0.0001, now + 1.85);
+
+        gainSpark.gain.setValueAtTime(0.0001, now);
+        gainSpark.gain.linearRampToValueAtTime(peak * 0.28, now + 0.01);
+        gainSpark.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+
+        oscMain.connect(gainMain);
+        oscSpark.connect(gainSpark);
+        gainMain.connect(chimeCtx.destination);
+        gainSpark.connect(chimeCtx.destination);
+
+        oscMain.start(now);
+        oscSpark.start(now);
+        oscMain.stop(now + 1.9);
+        oscSpark.stop(now + 0.78);
+      } catch (e) {
+        // Ignore Web Audio errors silently
+      }
+    }
+
     window.addEventListener('pointerdown', handleFirstGesture, { capture: true, passive: true });
     window.addEventListener('touchstart', handleFirstGesture, { capture: true, passive: true });
     window.addEventListener('click', handleFirstGesture, { capture: true, passive: true });
     window.addEventListener('keydown', handleFirstGesture, { capture: true, passive: true });
 
-    // Support WeChat in-app browser seamless playback unlock
     document.addEventListener('WeixinJSBridgeReady', function () {
       if (!userPaused && !isPlaying) {
         startPlayback(true);
@@ -266,23 +396,32 @@
       });
     }
 
-    bgm.addEventListener('pause', function () {
-      if (!fadeTimerId && isPlaying) {
-        isPlaying = false;
-        syncButtonState();
-      }
-    });
+    if (bgm) {
+      bgm.addEventListener('pause', function () {
+        if (!fadeTimerId && isPlaying) {
+          isPlaying = false;
+          syncButtonState();
+        }
+      });
 
-    bgm.addEventListener('play', function () {
-      if (!isPlaying && !userPaused) {
-        isPlaying = true;
-        syncButtonState();
-      }
-    });
+      bgm.addEventListener('play', function () {
+        if (!isPlaying && !userPaused) {
+          isPlaying = true;
+          syncButtonState();
+        }
+      });
+    }
 
     syncButtonState();
-    // Immediately try silent autoplay with 2-second fade-in on page load
     startPlayback(true);
+
+    bgmController = {
+      isPlaying: function () {
+        return isPlaying && !userPaused;
+      },
+      playHeartChime: playHeartChime
+    };
+    return bgmController;
   }
 
   /* ========================================================================
@@ -568,6 +707,92 @@
     return tex;
   }
 
+  function createStarFlareTexture() {
+    var size = 256;
+    var canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    var ctx = canvas.getContext('2d');
+    var c = size * 0.5;
+    ctx.clearRect(0, 0, size, size);
+
+    var halo = ctx.createRadialGradient(c, c, 0, c, c, c);
+    halo.addColorStop(0.0, 'rgba(255, 253, 240, 1.0)');
+    halo.addColorStop(0.14, 'rgba(255, 240, 198, 0.72)');
+    halo.addColorStop(0.36, 'rgba(220, 232, 255, 0.20)');
+    halo.addColorStop(0.7, 'rgba(160, 194, 240, 0.04)');
+    halo.addColorStop(1.0, 'rgba(120, 160, 220, 0.0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, size, size);
+
+    function drawRay(angle, length, width) {
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(angle);
+      var rg = ctx.createLinearGradient(-length, 0, length, 0);
+      rg.addColorStop(0.0, 'rgba(255, 246, 220, 0)');
+      rg.addColorStop(0.38, 'rgba(255, 246, 220, 0.28)');
+      rg.addColorStop(0.5, 'rgba(255, 253, 242, 0.92)');
+      rg.addColorStop(0.62, 'rgba(255, 246, 220, 0.28)');
+      rg.addColorStop(1.0, 'rgba(255, 246, 220, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, length, width, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    drawRay(0, c * 0.86, 2.6);
+    drawRay(Math.PI * 0.5, c * 0.86, 2.6);
+    drawRay(Math.PI * 0.25, c * 0.42, 1.6);
+    drawRay(-Math.PI * 0.25, c * 0.42, 1.6);
+
+    var tex = new THREE.CanvasTexture(canvas);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  function createFootprintTexture() {
+    var size = 128;
+    var canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, size, size);
+
+    // Green channel = soft raised moonlit snow rim; Red channel = recessed boot depression shadow
+    ctx.fillStyle = 'rgba(0, 255, 0, 0.58)';
+    ctx.beginPath();
+    ctx.ellipse(size * 0.46, size * 0.37, size * 0.22, size * 0.27, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(size * 0.48, size * 0.72, size * 0.16, size * 0.17, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    var soleGrad = ctx.createRadialGradient(size * 0.52, size * 0.42, 2, size * 0.52, size * 0.42, size * 0.26);
+    soleGrad.addColorStop(0, 'rgba(255, 0, 0, 0.95)');
+    soleGrad.addColorStop(0.72, 'rgba(255, 0, 0, 0.65)');
+    soleGrad.addColorStop(1, 'rgba(255, 0, 0, 0)');
+    ctx.fillStyle = soleGrad;
+    ctx.beginPath();
+    ctx.ellipse(size * 0.52, size * 0.40, size * 0.19, size * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    var heelGrad = ctx.createRadialGradient(size * 0.52, size * 0.74, 2, size * 0.52, size * 0.74, size * 0.18);
+    heelGrad.addColorStop(0, 'rgba(255, 0, 0, 0.9)');
+    heelGrad.addColorStop(0.75, 'rgba(255, 0, 0, 0.58)');
+    heelGrad.addColorStop(1, 'rgba(255, 0, 0, 0)');
+    ctx.fillStyle = heelGrad;
+    ctx.beginPath();
+    ctx.ellipse(size * 0.52, size * 0.74, size * 0.14, size * 0.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    var tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   /* ========================================================================
      5. Geometry Merge Helper (Single-Draw-Call Instanced Cedar Silhouettes)
      ======================================================================== */
@@ -613,12 +838,19 @@
     if (hasInitialized || typeof window.THREE === 'undefined') return;
     hasInitialized = true;
 
-    var ui = initInteractionUI();
-    initBgmPlayer();
-    var canvas = document.getElementById('snowy-canvas');
-    var stage = document.getElementById('scene-stage');
     var prefersReducedMotion =
       window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var ui = initInteractionUI(prefersReducedMotion);
+    var bgmCtrl = initBgmPlayer();
+    var canvas = document.getElementById('snowy-canvas');
+    var stage = document.getElementById('scene-stage');
+
+    // Opening sequence state: dark snowy night for 2.5s, then 1.5s warm cabin bloom, then title reveal
+    var cabinLightReveal = prefersReducedMotion ? 1.0 : 0.0;
+    var titleRevealed = prefersReducedMotion;
+    if (prefersReducedMotion) {
+      ui.revealTitle();
+    }
 
     var tierName = detectPerformanceTier();
     var preset = TIER_PRESETS[tierName];
@@ -659,6 +891,7 @@
     var cameraBasePos = new THREE.Vector3(0.0, 3.6, 25.0);
     var cameraBaseLook = new THREE.Vector3(0.0, 5.2, -20.0);
     var moonBasePos = new THREE.Vector3(-44.0, 39.5, -96.0);
+    var dedicatedStarBasePos = new THREE.Vector3(44.0, 38.5, -94.0);
 
     // Shared glow & ripple textures
     var softMoonHaloTex = createRadialGlowTexture([
@@ -686,13 +919,20 @@
 
     var softRingTex = createSoftRingTexture(256);
     var mistTex = createMistTexture();
+    var starFlareTex = createStarFlareTexture();
+    var footprintTex = createFootprintTexture();
 
     /* --------------------------------------------------------------------
-       A. Deep Midnight Ink-Blue Sky Dome + Subtle Moonlit Veil Clouds
+       A. Deep Midnight Sky Dome + Rose-Violet Horizon & Subtle Flowing Aurora
        -------------------------------------------------------------------- */
     var skyUniforms = {
       uTime: { value: 0 },
-      uMoonDir: { value: moonBasePos.clone().normalize() }
+      uMoonDir: { value: moonBasePos.clone().normalize() },
+      uHorizonRose: { value: new THREE.Color(CONFIG.colors.horizonRose) },
+      uHorizonViolet: { value: new THREE.Color(CONFIG.colors.horizonViolet) },
+      uAuroraTeal: { value: new THREE.Color(CONFIG.colors.auroraTeal) },
+      uAuroraViolet: { value: new THREE.Color(CONFIG.colors.auroraViolet) },
+      uAuroraStrength: { value: preset.enableAurora ? 1.0 : 0.0 }
     };
 
     var skyGeo = new THREE.SphereGeometry(230, 32, 24);
@@ -711,6 +951,11 @@
       fragmentShader: [
         'uniform float uTime;',
         'uniform vec3 uMoonDir;',
+        'uniform vec3 uHorizonRose;',
+        'uniform vec3 uHorizonViolet;',
+        'uniform vec3 uAuroraTeal;',
+        'uniform vec3 uAuroraViolet;',
+        'uniform float uAuroraStrength;',
         'varying vec3 vWorldDir;',
         '',
         'float hash(vec2 p) {',
@@ -749,6 +994,12 @@
         '  vec3 col = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.30, h));',
         '  col = mix(col, zenithCol, smoothstep(0.24, 0.85, h));',
         '',
+        '  // Very delicate rose-pink to soft twilight-violet whisper along the horizon',
+        '  float roseBand = smoothstep(0.14, 0.0, h) * smoothstep(-0.02, 0.03, dir.y);',
+        '  float violetBand = smoothstep(0.01, 0.11, h) * smoothstep(0.29, 0.11, h);',
+        '  col = mix(col, uHorizonRose, roseBand * 0.20);',
+        '  col = mix(col, uHorizonViolet, violetBand * 0.19);',
+        '',
         '  float moonDot = max(dot(dir, normalize(uMoonDir)), 0.0);',
         '  float wideScatter = pow(moonDot, 3.6) * 0.16;',
         '  float tightScatter = pow(moonDot, 14.0) * 0.24;',
@@ -761,7 +1012,21 @@
         '    float bandMask = exp(-bandCoord * bandCoord * 11.5) * smoothstep(0.06, 0.34, dir.y) * smoothstep(0.95, 0.45, dir.y);',
         '    float dust = fbm(vec2(dir.x * 4.5 + dir.z * 2.2, dir.y * 4.2 + uTime * 0.004));',
         '    vec3 milkyCol = mix(vec3(0.18, 0.28, 0.48), vec3(0.42, 0.46, 0.62), dust);',
-        '    col += milkyCol * bandMask * smoothstep(0.32, 0.78, dust) * 0.26;',
+        '    col += milkyCol * bandMask * smoothstep(0.32, 0.78, dust) * 0.24;',
+        '',
+        '    // One to two ultra-weak flowing teal-to-violet aurora ribbons (never obscures stars)',
+        '    if (uAuroraStrength > 0.01 && dir.y > 0.08 && dir.z < 0.2) {',
+        '      float ax = dir.x * 2.4;',
+        '      float wave1 = sin(ax * 1.45 + uTime * 0.09) * 0.055 + sin(ax * 3.1 - uTime * 0.05) * 0.025;',
+        '      float r1 = exp(-pow((dir.y - (0.30 + wave1)) * 12.5, 2.0));',
+        '      float wave2 = cos(ax * 1.15 - uTime * 0.075 + 1.4) * 0.065;',
+        '      float r2 = exp(-pow((dir.y - (0.42 + wave2)) * 11.0, 2.0)) * 0.75;',
+        '      float curtain = smoothstep(0.28, 0.82, noise(vec2(ax * 3.4 + uTime * 0.045, dir.y * 2.6)));',
+        '      float moonQuiet = 1.0 - pow(moonDot, 4.0) * 0.65;',
+        '      float auroraMask = (r1 + r2) * curtain * smoothstep(0.08, 0.22, dir.y) * smoothstep(0.72, 0.36, dir.y) * moonQuiet;',
+        '      vec3 auroraCol = mix(uAuroraTeal, uAuroraViolet, smoothstep(0.22, 0.48, dir.y));',
+        '      col += auroraCol * auroraMask * 0.13 * uAuroraStrength;',
+        '    }',
         '',
         '    vec2 uv = dir.xz / (dir.y + 0.35) * 1.15;',
         '    uv.x += uTime * 0.007;',
@@ -769,7 +1034,7 @@
         '    float cloud = fbm(uv);',
         '    float veil = smoothstep(0.48, 0.80, cloud) * smoothstep(0.03, 0.22, dir.y) * (1.0 - smoothstep(0.55, 0.92, dir.y));',
         '    vec3 cloudCol = mix(vec3(0.09, 0.17, 0.30), vec3(0.48, 0.62, 0.82), pow(moonDot, 3.0));',
-        '    col = mix(col, cloudCol, veil * 0.22);',
+        '    col = mix(col, cloudCol, veil * 0.20);',
         '  }',
         '',
         '  float below = smoothstep(-0.04, 0.04, dir.y);',
@@ -1073,6 +1338,50 @@
     }
 
     /* --------------------------------------------------------------------
+       C2. Dedicated Breathing Star (Click to Reveal CONFIG.messages.star)
+       -------------------------------------------------------------------- */
+    var dedicatedStarGroup = new THREE.Group();
+    dedicatedStarGroup.position.copy(dedicatedStarBasePos);
+    scene.add(dedicatedStarGroup);
+
+    var dedicatedStarSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: starFlareTex,
+        color: CONFIG.colors.dedicatedStar,
+        transparent: true,
+        opacity: 0.94,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false
+      })
+    );
+    dedicatedStarSprite.scale.set(5.6, 5.6, 1);
+    dedicatedStarGroup.add(dedicatedStarSprite);
+
+    var dedicatedStarHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: softMoonHaloTex,
+        color: CONFIG.colors.dedicatedStar,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false
+      })
+    );
+    dedicatedStarHalo.scale.set(14.5, 14.5, 1);
+    dedicatedStarGroup.add(dedicatedStarHalo);
+
+    var dedicatedStarHitMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(7.8, 10, 10),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    dedicatedStarGroup.add(dedicatedStarHitMesh);
+
+    var starHoverBoost = 0;
+    var starClickPulseAge = 99;
+
+    /* --------------------------------------------------------------------
        D. Nocturnal Lighting
        -------------------------------------------------------------------- */
     var hemiLight = new THREE.HemisphereLight(0x3a5c8f, 0x071022, 0.48);
@@ -1204,7 +1513,7 @@
     });
 
     /* --------------------------------------------------------------------
-       F. Moonlit Midnight Snow Terrain
+       F. Moonlit Midnight Snow Terrain, Dynamic Warm Light Spill & Side-by-Side Footprints
        -------------------------------------------------------------------- */
     var terrainGeo = new THREE.PlaneGeometry(132, 92, preset.terrainSegX, preset.terrainSegZ);
     terrainGeo.rotateX(-Math.PI / 2);
@@ -1213,7 +1522,6 @@
     var tColors = new Float32Array(tPos.count * 3);
     var snowDeep = new THREE.Color(0x13223b);
     var snowMoonlit = new THREE.Color(0x3a5880);
-    var snowWarm = new THREE.Color(0xf0b260);
     var tmpColor = new THREE.Color();
 
     for (var vi = 0; vi < tPos.count; vi++) {
@@ -1226,19 +1534,6 @@
       var lift = smoothstep(-3.1, -0.8, ty);
       var foreDarken = smoothstep(8, 22, tz) * 0.35;
       tmpColor.copy(snowDeep).lerp(snowMoonlit, Math.max(0.08, 0.28 + lift * 0.46 - foreDarken));
-
-      var cdx = tx - (CABIN_POS.x - 0.9);
-      var cdz = tz - (CABIN_POS.z + 1.9);
-      var cDist = Math.sqrt(cdx * cdx + cdz * cdz);
-      var warmSpill = Math.exp(-cDist * cDist / 32.0) * 0.86;
-
-      // Secondary warm honey glow pool under the path lantern beside the snowy trail
-      var ldx = tx - (CABIN_POS.x - 3.35);
-      var ldz = tz - (CABIN_POS.z + 3.85);
-      var lDist = Math.sqrt(ldx * ldx + ldz * ldz);
-      var lanternSpill = Math.exp(-lDist * lDist / 13.5) * 0.62;
-
-      tmpColor.lerp(snowWarm, Math.min(0.92, warmSpill + lanternSpill));
 
       tColors[vi * 3] = tmpColor.r;
       tColors[vi * 3 + 1] = tmpColor.g;
@@ -1258,6 +1553,181 @@
         })
       )
     );
+
+    // Dynamic warm snow-spill glow layer conforming to snow terrain (blooms softly as cabin lights turn on!)
+    var spillCenterX = CABIN_POS.x - 1.6;
+    var spillCenterZ = CABIN_POS.z + 2.4;
+    var warmSpillGeo = new THREE.PlaneGeometry(28, 24, 34, 30);
+    warmSpillGeo.rotateX(-Math.PI / 2);
+    var wsPos = warmSpillGeo.attributes.position;
+    for (var wsi = 0; wsi < wsPos.count; wsi++) {
+      var wx = wsPos.getX(wsi) + spillCenterX;
+      var wz = wsPos.getZ(wsi) + spillCenterZ;
+      wsPos.setX(wsi, wx);
+      wsPos.setZ(wsi, wz);
+      wsPos.setY(wsi, getGroundHeight(wx, wz) + 0.045);
+    }
+
+    var pathLanternWorldX = CABIN_POS.x - 3.35;
+    var pathLanternWorldZ = CABIN_POS.z + 3.85;
+    var warmSpillUniforms = {
+      uReveal: { value: cabinLightReveal },
+      uBoost: { value: 1.0 },
+      uCabinCenter: { value: new THREE.Vector2(CABIN_POS.x - 0.85, CABIN_POS.z + 1.95) },
+      uLanternCenter: { value: new THREE.Vector2(pathLanternWorldX + 0.35, pathLanternWorldZ) },
+      uWarmColor: { value: new THREE.Color(0xf6be6c) }
+    };
+
+    var warmSpillMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: warmSpillUniforms,
+      vertexShader: [
+        'varying vec2 vWorldXZ;',
+        'void main() {',
+        '  vWorldXZ = position.xz;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uReveal;',
+        'uniform float uBoost;',
+        'uniform vec2 uCabinCenter;',
+        'uniform vec2 uLanternCenter;',
+        'uniform vec3 uWarmColor;',
+        'varying vec2 vWorldXZ;',
+        'void main() {',
+        '  if (uReveal <= 0.001) discard;',
+        '  float dC = length(vWorldXZ - uCabinCenter);',
+        '  float dL = length(vWorldXZ - uLanternCenter);',
+        '  float gC = exp(-dC * dC / 32.0) * 0.56;',
+        '  float gL = exp(-dL * dL / 14.5) * 0.44;',
+        '  float alpha = clamp((gC + gL) * uReveal * uBoost, 0.0, 0.72);',
+        '  if (alpha < 0.004) discard;',
+        '  gl_FragColor = vec4(uWarmColor, alpha);',
+        '}'
+      ].join('\n')
+    });
+    scene.add(new THREE.Mesh(warmSpillGeo, warmSpillMat));
+
+    // Side-by-side snow footprints (two slightly different sizes walking together from foreground past path lantern to cabin porch)
+    var footprintUniforms = {
+      uMap: { value: footprintTex },
+      uShadowColor: { value: new THREE.Color(CONFIG.colors.footprintShadow) },
+      uRimColor: { value: new THREE.Color(CONFIG.colors.footprintRim) },
+      uWarmColor: { value: new THREE.Color(CONFIG.colors.footprintWarm) },
+      uLanternXZ: { value: new THREE.Vector2(pathLanternWorldX + 0.35, pathLanternWorldZ) },
+      uCabinXZ: { value: new THREE.Vector2(CABIN_POS.x + 0.3, CABIN_POS.z + 2.2) },
+      uReveal: { value: cabinLightReveal }
+    };
+
+    var footprintMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      uniforms: footprintUniforms,
+      vertexShader: [
+        'varying vec2 vUv;',
+        'varying vec2 vWorldXZ;',
+        'void main() {',
+        '  vUv = uv;',
+        '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+        '  vWorldXZ = wp.xz;',
+        '  gl_Position = projectionMatrix * viewMatrix * wp;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform sampler2D uMap;',
+        'uniform vec3 uShadowColor;',
+        'uniform vec3 uRimColor;',
+        'uniform vec3 uWarmColor;',
+        'uniform vec2 uLanternXZ;',
+        'uniform vec2 uCabinXZ;',
+        'uniform float uReveal;',
+        'varying vec2 vUv;',
+        'varying vec2 vWorldXZ;',
+        'void main() {',
+        '  vec4 tex = texture2D(uMap, vUv);',
+        '  float shadowMask = tex.r;',
+        '  float rimMask = tex.g * (1.0 - shadowMask * 0.85);',
+        '  float dL = length(vWorldXZ - uLanternXZ);',
+        '  float dC = length(vWorldXZ - uCabinXZ);',
+        '  float warmFactor = clamp(exp(-dL * dL / 10.5) * 1.15 + exp(-dC * dC / 16.0) * 0.65, 0.0, 1.0) * uReveal;',
+        '  vec3 rimCol = mix(uRimColor, uWarmColor, warmFactor * 0.88);',
+        '  vec3 shadowCol = mix(uShadowColor, vec3(0.20, 0.14, 0.11), warmFactor * 0.45);',
+        '  float alpha = clamp(shadowMask * 0.46 + rimMask * (0.34 + warmFactor * 0.38), 0.0, 0.82);',
+        '  if (alpha < 0.02) discard;',
+        '  vec3 col = mix(shadowCol, rimCol, clamp(rimMask * 1.5, 0.0, 1.0));',
+        '  gl_FragColor = vec4(col, alpha);',
+        '}'
+      ].join('\n')
+    });
+
+    function sampleFootprintPath(t) {
+      // Smooth cubic curve from foreground snowfield past the warm path lantern to the cabin steps
+      var p0x = CABIN_POS.x - 4.8, p0z = 5.4;
+      var p1x = CABIN_POS.x - 3.6, p1z = -1.2;
+      var p2x = CABIN_POS.x - 2.1, p2z = -5.6;
+      var p3x = CABIN_POS.x + 0.55, p3z = CABIN_POS.z + 2.45;
+      var u = 1 - t;
+      var x = u * u * u * p0x + 3 * u * u * t * p1x + 3 * u * t * t * p2x + t * t * t * p3x;
+      var z = u * u * u * p0z + 3 * u * u * t * p1z + 3 * u * t * t * p2z + t * t * t * p3z;
+      return { x: x, z: z };
+    }
+
+    var footprintGroup = new THREE.Group();
+    scene.add(footprintGroup);
+    var pairCount = preset.footprintPairs;
+    var fpBaseGeo = new THREE.PlaneGeometry(1, 1);
+    fpBaseGeo.rotateX(-Math.PI * 0.5);
+
+    for (var fpStep = 0; fpStep < pairCount; fpStep++) {
+      var frac = (fpStep + 0.35) / (pairCount + 0.3);
+      var pt = sampleFootprintPath(frac);
+      var ptNext = sampleFootprintPath(Math.min(1, frac + 0.04));
+      var dirX = ptNext.x - pt.x;
+      var dirZ = ptNext.z - pt.z;
+      var dirLen = Math.max(0.001, Math.hypot(dirX, dirZ));
+      var nx = dirX / dirLen;
+      var nz = dirZ / dirLen;
+      // Right-hand perpendicular vector
+      var perpX = -nz;
+      var perpZ = nx;
+      var yaw = Math.atan2(nx, nz);
+      var footSide = (fpStep % 2 === 0) ? 1 : -1;
+
+      // Two companions walking side-by-side: left slightly larger, right slightly smaller
+      var walkers = [
+        { sideOffset: -0.34, strideLag: 0.0, scaleW: 0.30, scaleL: 0.50 },
+        { sideOffset: 0.32, strideLag: 0.025, scaleW: 0.24, scaleL: 0.41 }
+      ];
+
+      for (var wIdx = 0; wIdx < walkers.length; wIdx++) {
+        var wk = walkers[wIdx];
+        var wFrac = Math.min(0.98, frac + wk.strideLag);
+        var wPt = sampleFootprintPath(wFrac);
+        var fx = wPt.x + perpX * (wk.sideOffset + footSide * 0.085);
+        var fz = wPt.z + perpZ * (wk.sideOffset + footSide * 0.085);
+        var fy = getGroundHeight(fx, fz);
+
+        // Estimate local slope normal so footprint hugs the snowdrift cleanly
+        var hL = getGroundHeight(fx - 0.15, fz);
+        var hR = getGroundHeight(fx + 0.15, fz);
+        var hB = getGroundHeight(fx, fz - 0.15);
+        var hF = getGroundHeight(fx, fz + 0.15);
+        var slopeX = Math.atan2(hL - hR, 0.3);
+        var slopeZ = Math.atan2(hB - hF, 0.3);
+
+        var fpMesh = new THREE.Mesh(fpBaseGeo, footprintMat);
+        fpMesh.position.set(fx, fy + 0.04, fz);
+        fpMesh.rotation.order = 'YXZ';
+        fpMesh.rotation.set(slopeZ * 0.55, yaw + Math.PI + footSide * 0.08, slopeX * 0.55);
+        fpMesh.scale.set(wk.scaleW, 1, wk.scaleL);
+        footprintGroup.add(fpMesh);
+      }
+    }
 
     // Delicate powder-snow surface diamond glints twinkling gently in moonlight & cabin glow
     var glintCount = tierName === 'high' ? 160 : (tierName === 'medium' ? 100 : 55);
@@ -1435,6 +1905,18 @@
       addCedarCandidate(-36 + treeRand() * 72, -42 + treeRand() * 18, 0.58, 1.12);
     }
 
+    // Dedicated nearest snow-cedar beside the cabin right flank (anchors cabin-to-cedar string lights)
+    treePlacements.push({
+      x: HERO_CEDAR_POS.x,
+      y: getGroundHeight(HERO_CEDAR_POS.x, HERO_CEDAR_POS.z) - 0.16,
+      z: HERO_CEDAR_POS.z,
+      scaleX: 0.96,
+      scaleY: 1.04,
+      rotY: 0.4,
+      leanX: 0.0,
+      leanZ: 0.0
+    });
+
     var cedarInstanced = new THREE.InstancedMesh(cedarGeo, cedarMat, treePlacements.length);
     var dummy = new THREE.Object3D();
     for (var idx = 0; idx < treePlacements.length; idx++) {
@@ -1590,11 +2072,54 @@
     var smallWinTex = createWarmWindowTexture(2, 2);
     var mainWinTex = createWarmWindowTexture(2, 2);
 
+    var windowSharedUniforms = {
+      uTime: { value: 0 },
+      uReveal: { value: cabinLightReveal },
+      uDarkColor: { value: new THREE.Color(CONFIG.colors.windowDark) },
+      uFireColor: { value: new THREE.Color(CONFIG.colors.fireplaceTint) },
+      uFireBoost: { value: 1.0 }
+    };
+
     function makeGlowingWindowMat(tex) {
-      return new THREE.MeshBasicMaterial({
-        map: tex,
-        color: 0xfff0cc,
-        fog: true
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uMap: { value: tex },
+          uTime: windowSharedUniforms.uTime,
+          uReveal: windowSharedUniforms.uReveal,
+          uDarkColor: windowSharedUniforms.uDarkColor,
+          uFireColor: windowSharedUniforms.uFireColor,
+          uFireBoost: windowSharedUniforms.uFireBoost
+        },
+        vertexShader: [
+          'varying vec2 vUv;',
+          'void main() {',
+          '  vUv = uv;',
+          '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+          '}'
+        ].join('\n'),
+        fragmentShader: [
+          'uniform sampler2D uMap;',
+          'uniform float uTime;',
+          'uniform float uReveal;',
+          'uniform vec3 uDarkColor;',
+          'uniform vec3 uFireColor;',
+          'uniform float uFireBoost;',
+          'varying vec2 vUv;',
+          'void main() {',
+          '  vec4 tex = texture2D(uMap, vUv);',
+          '  float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));',
+          '  float isGlass = smoothstep(0.16, 0.34, luma);',
+          '  // Soft organic interior fireplace flicker dancing gently across the lower panes',
+          '  float fireWave = 0.5 + 0.5 * sin(uTime * 3.8 + vUv.x * 4.2) * cos(uTime * 6.3 - vUv.y * 3.0);',
+          '  float firePulse = 0.88 + 0.18 * sin(uTime * 2.7) + 0.12 * fireWave;',
+          '  float hearthGrad = smoothstep(0.95, 0.05, vUv.y) * smoothstep(0.65, 0.05, abs(vUv.x - 0.5));',
+          '  vec3 litCol = tex.rgb * (0.94 + 0.12 * firePulse * uFireBoost);',
+          '  litCol += uFireColor * hearthGrad * (0.14 + 0.18 * fireWave) * uFireBoost * isGlass;',
+          '  vec3 unlitGlass = mix(tex.rgb * 0.35, uDarkColor, isGlass);',
+          '  vec3 finalCol = mix(unlitGlass, litCol, uReveal);',
+          '  gl_FragColor = vec4(finalCol, 1.0);',
+          '}'
+        ].join('\n')
       });
     }
 
@@ -1609,9 +2134,10 @@
     lanternCord.position.set(1.18, 2.02, bodyD * 0.5 + 0.68);
     cabinGroup.add(lanternCord);
 
+    var lanternCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe6a0, fog: false });
     var lanternCore = new THREE.Mesh(
       new THREE.SphereGeometry(0.095, 12, 12),
-      new THREE.MeshBasicMaterial({ color: 0xffe6a0, fog: false })
+      lanternCoreMat
     );
     lanternCore.position.set(1.18, 1.84, bodyD * 0.5 + 0.68);
     cabinGroup.add(lanternCore);
@@ -1790,39 +2316,74 @@
       });
     }
 
-    // Warm golden fairy string lights draped along front roof eaves & porch roof
+    // Occasional chimney smoke fuzzy heart (forms gently every 25-40s then dissolves)
+    var SMOKE_HEART_PUFFS = 18;
+    var smokeHeartSprites = [];
+    var smokeHeartOffsets = [];
+    for (var sh = 0; sh < SMOKE_HEART_PUFFS; sh++) {
+      var shSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: mistTex,
+          color: 0xb9cce2,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false
+        })
+      );
+      shSprite.visible = false;
+      scene.add(shSprite);
+      smokeHeartSprites.push(shSprite);
+
+      var sht = (sh / SMOKE_HEART_PUFFS) * Math.PI * 2;
+      var shSin = Math.sin(sht);
+      var shx = (16 * shSin * shSin * shSin) * 0.068;
+      var shy = (13 * Math.cos(sht) - 5 * Math.cos(2 * sht) - 2 * Math.cos(3 * sht) - Math.cos(4 * sht)) * 0.064;
+      smokeHeartOffsets.push({
+        x: shx,
+        y: shy,
+        jitterX: (smokeRand() - 0.5) * 0.35,
+        jitterY: (smokeRand() - 0.5) * 0.35,
+        phase: smokeRand() * Math.PI * 2
+      });
+    }
+    var smokeHeartState = {
+      active: false,
+      age: 0,
+      nextTrigger: CONFIG.smokeHeart.minIntervalSec + Math.random() * (CONFIG.smokeHeart.maxIntervalSec - CONFIG.smokeHeart.minIntervalSec)
+    };
+
+    // Warm golden fairy string lights draped along front roof eaves & porch roof (simplified on low tier)
     var fairyLightSprites = [];
+    var fairyBulbMeshes = [];
     var bulbGeo = new THREE.SphereGeometry(0.045, 8, 8);
     var bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff0be, fog: false });
     var fairyCoords = [];
-    // Left front gable slope (6 warm pearls)
     for (var fl = 0; fl < 6; fl++) {
       var ft = fl / 5;
       fairyCoords.push([-2.05 + ft * 1.98, 2.52 + ft * 1.66, bodyD * 0.5 + 0.48]);
     }
-    // Right front gable slope (5 warm pearls)
     for (var fr = 1; fr <= 5; fr++) {
       var frt = fr / 5;
       fairyCoords.push([frt * 2.02, 4.18 - frt * 1.66, bodyD * 0.5 + 0.48]);
     }
-    // Front porch eave (5 warm pearls)
     for (var fp = 0; fp < 5; fp++) {
       var fpt = fp / 4;
       fairyCoords.push([0.0 + fpt * 1.52, 2.08 + Math.sin(fpt * Math.PI) * -0.05, bodyD * 0.5 + 1.04]);
     }
 
-    for (var fi = 0; fi < fairyCoords.length; fi++) {
+    for (var fi = 0; fi < fairyCoords.length; fi += preset.eaveFairyStep) {
       var fc = fairyCoords[fi];
       var bulb = new THREE.Mesh(bulbGeo, bulbMat);
       bulb.position.set(fc[0], fc[1], fc[2]);
       cabinGroup.add(bulb);
+      fairyBulbMeshes.push(bulb);
 
       var bHalo = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: warmAmberGlowTex,
           color: 0xffd782,
           transparent: true,
-          opacity: 0.54,
+          opacity: 0.54 * cabinLightReveal,
           blending: THREE.AdditiveBlending,
           depthWrite: false
         })
@@ -1832,6 +2393,72 @@
       bHalo.userData.phase = fi * 0.85;
       cabinGroup.add(bHalo);
       fairyLightSprites.push(bHalo);
+    }
+
+    // String lights draped from cabin right eave to the nearest snow cedar (alternating twinkle, matching eave brightness)
+    var eaveAnchorWorld = new THREE.Vector3(2.02, 2.55, bodyD * 0.5 + 0.42);
+    cabinGroup.updateMatrixWorld(true);
+    cabinGroup.localToWorld(eaveAnchorWorld);
+
+    var cedarGroundY = getGroundHeight(HERO_CEDAR_POS.x, HERO_CEDAR_POS.z);
+    var cedarAnchorWorld = new THREE.Vector3(HERO_CEDAR_POS.x - 0.52, cedarGroundY + 3.55, HERO_CEDAR_POS.z + 0.35);
+
+    var cordPoints = [];
+    var cordSegments = 20;
+    for (var ci = 0; ci <= cordSegments; ci++) {
+      var ct = ci / cordSegments;
+      var cx = eaveAnchorWorld.x + (cedarAnchorWorld.x - eaveAnchorWorld.x) * ct;
+      var cy = eaveAnchorWorld.y + (cedarAnchorWorld.y - eaveAnchorWorld.y) * ct - Math.sin(ct * Math.PI) * 0.52;
+      var cz = eaveAnchorWorld.z + (cedarAnchorWorld.z - eaveAnchorWorld.z) * ct;
+      cordPoints.push(new THREE.Vector3(cx, cy, cz));
+    }
+    var cordGeo = new THREE.BufferGeometry().setFromPoints(cordPoints);
+    var cordLine = new THREE.Line(
+      cordGeo,
+      new THREE.LineBasicMaterial({
+        color: 0x182133,
+        transparent: true,
+        opacity: 0.72
+      })
+    );
+    scene.add(cordLine);
+
+    var treeStringLights = [];
+    var bulbMatA = new THREE.MeshBasicMaterial({ color: CONFIG.colors.stringLightA, fog: false });
+    var bulbMatB = new THREE.MeshBasicMaterial({ color: CONFIG.colors.stringLightB, fog: false });
+    var stringCount = preset.treeStringBulbs;
+
+    for (var ts = 0; ts < stringCount; ts++) {
+      var st = (ts + 0.5) / stringCount;
+      var sx = eaveAnchorWorld.x + (cedarAnchorWorld.x - eaveAnchorWorld.x) * st;
+      var sy = eaveAnchorWorld.y + (cedarAnchorWorld.y - eaveAnchorWorld.y) * st - Math.sin(st * Math.PI) * 0.52 - 0.04;
+      var sz = eaveAnchorWorld.z + (cedarAnchorWorld.z - eaveAnchorWorld.z) * st;
+      var isEven = (ts % 2 === 0);
+
+      var sBulb = new THREE.Mesh(bulbGeo, isEven ? bulbMatA : bulbMatB);
+      sBulb.position.set(sx, sy, sz);
+      scene.add(sBulb);
+
+      var sHalo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: warmAmberGlowTex,
+          color: isEven ? CONFIG.colors.stringLightA : CONFIG.colors.stringLightB,
+          transparent: true,
+          opacity: 0.52 * cabinLightReveal,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      sHalo.position.set(sx, sy, sz + 0.04);
+      sHalo.scale.set(0.64, 0.64, 1);
+      scene.add(sHalo);
+
+      treeStringLights.push({
+        bulb: sBulb,
+        halo: sHalo,
+        isEven: isEven,
+        offset: ts * 0.22
+      });
     }
 
     // Cozy Snow-Capped Wooden Path Lantern beside the winding trail leading to the cabin
@@ -1857,9 +2484,10 @@
     lanternSnowCap.position.set(0.38, 1.59, 0);
     pathLanternGroup.add(lanternSnowCap);
 
+    var pathLanternBulbMat = new THREE.MeshBasicMaterial({ color: 0xffebb0, fog: false });
     var pathLanternBulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.09, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffebb0, fog: false })
+      pathLanternBulbMat
     );
     pathLanternBulb.position.set(0.38, 1.38, 0);
     pathLanternGroup.add(pathLanternBulb);
@@ -2177,6 +2805,7 @@
     var snowAlphas = new Float32Array(maxSnow);
     var snowHeartMix = new Float32Array(maxSnow);
     var snowSeeds = new Float32Array(maxSnow);
+    var snowPink = new Float32Array(maxSnow);
 
     var fallSpeed = new Float32Array(maxSnow);
     var swayAmp = new Float32Array(maxSnow);
@@ -2218,6 +2847,7 @@
       snowAlphas[i] = alphaVal;
       snowHeartMix[i] = 0;
       snowSeeds[i] = snowRand() * 100.0;
+      snowPink[i] = snowRand() < CONFIG.snow.pinkRatio ? 1.0 : 0.0;
 
       fallSpeed[i] = speedVal;
       swayAmp[i] = 0.22 + snowRand() * 0.52;
@@ -2236,6 +2866,7 @@
     snowGeo.setAttribute('aAlpha', new THREE.BufferAttribute(snowAlphas, 1));
     snowGeo.setAttribute('aHeartMix', snowHeartAttr);
     snowGeo.setAttribute('aSeed', new THREE.BufferAttribute(snowSeeds, 1));
+    snowGeo.setAttribute('aPink', new THREE.BufferAttribute(snowPink, 1));
 
     var cabinLightWorld = new THREE.Vector3(CABIN_POS.x - 0.6, cabinY + 1.85, CABIN_POS.z + 1.3);
 
@@ -2243,7 +2874,8 @@
       uTime: { value: 0 },
       uPixelRatio: { value: renderer.getPixelRatio() },
       uCabinPos: { value: cabinLightWorld },
-      uCabinBoost: { value: 1.0 },
+      uCabinBoost: { value: cabinLightReveal },
+      uPinkSnowColor: { value: new THREE.Color(CONFIG.colors.pinkSnow) },
       uFogColor: { value: scene.fog.color },
       uFogDensity: { value: scene.fog.density }
     };
@@ -2258,6 +2890,7 @@
         'attribute float aAlpha;',
         'attribute float aHeartMix;',
         'attribute float aSeed;',
+        'attribute float aPink;',
         'uniform float uTime;',
         'uniform float uPixelRatio;',
         'uniform vec3 uCabinPos;',
@@ -2267,6 +2900,7 @@
         'varying float vWarmth;',
         'varying float vBokeh;',
         'varying float vSeed;',
+        'varying float vPink;',
         'varying float vFogDepth;',
         '',
         'void main() {',
@@ -2275,9 +2909,10 @@
         '  vFogDepth = dist;',
         '  vHeartMix = aHeartMix;',
         '  vSeed = aSeed;',
+        '  vPink = aPink;',
         '',
         '  float dCabin = length(position - uCabinPos);',
-        '  vWarmth = clamp(exp(-dCabin * dCabin / (46.0 * uCabinBoost)) * uCabinBoost, 0.0, 1.0);',
+        '  vWarmth = clamp(exp(-dCabin * dCabin / 46.0) * uCabinBoost, 0.0, 1.0);',
         '  vBokeh = smoothstep(10.5, 3.0, dist);',
         '',
         '  float sparkle = 0.84 + 0.16 * sin(uTime * (2.2 + fract(aSeed) * 2.5) + aSeed);',
@@ -2292,11 +2927,13 @@
       fragmentShader: [
         'uniform vec3 uFogColor;',
         'uniform float uFogDensity;',
+        'uniform vec3 uPinkSnowColor;',
         'varying float vAlpha;',
         'varying float vHeartMix;',
         'varying float vWarmth;',
         'varying float vBokeh;',
         'varying float vSeed;',
+        'varying float vPink;',
         'varying float vFogDepth;',
         '',
         'void main() {',
@@ -2310,7 +2947,7 @@
         '  float crystal = (0.5 + 0.5 * cos(angle * 6.0)) * smoothstep(0.45, 0.08, r) * (1.0 - vBokeh) * 0.14;',
         '  float shape = clamp(softDisc + core * 0.42 + crystal, 0.0, 1.0);',
         '',
-        '  vec3 coolSnow = vec3(0.84, 0.92, 1.0);',
+        '  vec3 coolSnow = mix(vec3(0.84, 0.92, 1.0), uPinkSnowColor, vPink * 0.68);',
         '  vec3 cabinSnow = vec3(1.0, 0.84, 0.58);',
         '  vec3 baseCol = mix(coolSnow, cabinSnow, vWarmth * 0.78);',
         '',
@@ -2437,6 +3074,27 @@
       // Refresh several chimney smoke puffs so an extra warm plume rises
       for (var sm = 0; sm < Math.min(5, smokePuffs.length); sm++) {
         smokePuffs[sm].age = sm * 0.25;
+      }
+    }
+
+    function triggerDedicatedStarReaction(clientX, clientY) {
+      ui.recordInteraction();
+      starClickPulseAge = 0;
+      ui.showStarMessage(clientX, clientY);
+      for (var k = 0; k < 8; k++) {
+        var ang = (k / 8) * Math.PI * 2 + Math.random() * 0.35;
+        var sp = 1.4 + Math.random() * 2.1;
+        emitSpark(
+          dedicatedStarGroup.position.x + Math.cos(ang) * 1.8,
+          dedicatedStarGroup.position.y + Math.sin(ang) * 1.8,
+          dedicatedStarGroup.position.z + 1.5,
+          Math.cos(ang) * sp,
+          Math.sin(ang) * sp,
+          0,
+          1.2 + Math.random() * 0.7,
+          0.95 + Math.random() * 0.45,
+          0.72
+        );
       }
     }
 
@@ -2668,6 +3326,10 @@
         disperseDir: disperseDir,
         auraSprite: auraSprite
       });
+
+      window.setTimeout(function () {
+        bgmCtrl.playHeartChime();
+      }, 220);
     }
 
     function handleSceneTap(clientX, clientY) {
@@ -2680,17 +3342,22 @@
       ndcVec.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       raycaster.setFromCamera(ndcVec, camera);
 
-      // 1. Did user tap the full moon?
+      // 1. Did user tap the dedicated breathing star?
+      if (raycaster.intersectObject(dedicatedStarHitMesh, false).length > 0) {
+        triggerDedicatedStarReaction(clientX, clientY);
+        return;
+      }
+      // 2. Did user tap the full moon?
       if (raycaster.intersectObject(moonHitMesh, false).length > 0) {
         triggerMoonReaction();
         return;
       }
-      // 2. Did user tap the cozy wooden cabin?
+      // 3. Did user tap the cozy wooden cabin?
       if (raycaster.intersectObject(cabinHitMesh, false).length > 0) {
         triggerCabinReaction();
         return;
       }
-      // 3. Otherwise, gather nearby snowflakes into a glowing heart!
+      // 4. Otherwise, gather nearby snowflakes into a glowing heart!
       spawnHeartAtClientPos(clientX, clientY);
     }
 
@@ -2812,6 +3479,7 @@
     var pointerDownInfo = null;
     var longPressTimer = null;
     var suppressNextClick = false;
+    var hoveringStar = false;
     var hoveringMoon = false;
     var hoveringCabin = false;
     var lastTrailEmitMs = 0;
@@ -2875,11 +3543,12 @@
         }
       }
 
-      // Check subtle hover glow on Moon & Cabin
+      // Check subtle hover glow on Dedicated Star, Moon & Cabin
       ndcVec.set(nx, ny);
       raycaster.setFromCamera(ndcVec, camera);
-      hoveringMoon = raycaster.intersectObject(moonHitMesh, false).length > 0;
-      hoveringCabin = !hoveringMoon && raycaster.intersectObject(cabinHitMesh, false).length > 0;
+      hoveringStar = raycaster.intersectObject(dedicatedStarHitMesh, false).length > 0;
+      hoveringMoon = !hoveringStar && raycaster.intersectObject(moonHitMesh, false).length > 0;
+      hoveringCabin = !hoveringStar && !hoveringMoon && raycaster.intersectObject(cabinHitMesh, false).length > 0;
     }
 
     stage.addEventListener('pointermove', function (e) {
@@ -2910,7 +3579,7 @@
       var startY = e.clientY;
       longPressTimer = window.setTimeout(function () {
         if (!pointerDownInfo) return;
-        if (hoveringMoon || hoveringCabin) return;
+        if (hoveringStar || hoveringMoon || hoveringCabin) return;
         if (startVortexAtClientPos(startX, startY)) {
           suppressNextClick = true;
         }
@@ -2961,6 +3630,7 @@
       cancelLongPressTimer();
       if (vortexState.active) releaseVortexBurst();
       lastPointerNdc.active = false;
+      hoveringStar = false;
       hoveringMoon = false;
       hoveringCabin = false;
       pointerTarget.x = 0;
@@ -2981,20 +3651,24 @@
         cameraBasePos.set(1.25, 3.8, 28.5);
         cameraBaseLook.set(1.25, 5.6, -20.0);
         moonBasePos.set(-12.2, 53.0, -96.0);
+        dedicatedStarBasePos.set(16.5, 51.5, -94.0);
       } else if (aspect < 1.15) {
         camera.fov = 49;
         cameraBasePos.set(0.8, 3.7, 26.5);
         cameraBaseLook.set(0.8, 5.3, -20.0);
         moonBasePos.set(-28.0, 42.5, -96.0);
+        dedicatedStarBasePos.set(28.0, 42.0, -94.0);
       } else {
         camera.fov = 44;
         cameraBasePos.set(0.0, 3.6, 25.0);
         cameraBaseLook.set(0.0, 5.2, -20.0);
         moonBasePos.set(-44.0, 39.5, -96.0);
+        dedicatedStarBasePos.set(44.0, 38.5, -94.0);
       }
 
       camera.updateProjectionMatrix();
       moonGroup.position.copy(moonBasePos);
+      dedicatedStarGroup.position.copy(dedicatedStarBasePos);
       var moonDir = moonBasePos.clone().normalize();
       skyUniforms.uMoonDir.value.copy(moonDir);
       starUniforms.uMoonDir.value.copy(moonDir);
@@ -3048,6 +3722,13 @@
     var isPaused = false;
     var lookTarget = new THREE.Vector3();
 
+    var unlitBulbColor = new THREE.Color(0x1b2436);
+    var litLanternCoreColor = new THREE.Color(0xffe6a0);
+    var litPathLanternColor = new THREE.Color(0xffebb0);
+    var litEaveBulbColor = new THREE.Color(0xfff0be);
+    var litStringAColor = new THREE.Color(CONFIG.colors.stringLightA);
+    var litStringBColor = new THREE.Color(CONFIG.colors.stringLightB);
+
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         isPaused = true;
@@ -3064,6 +3745,25 @@
       var dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
       monitorPerformance(dt);
+
+      // Opening sequence: ~2.5s dim quiet snowy night -> 1.5s warm cabin glow -> title fade-in
+      if (!prefersReducedMotion) {
+        var openStart = CONFIG.opening.delaySec;
+        var openDur = CONFIG.opening.fadeDurationSec;
+        if (elapsed <= openStart) {
+          cabinLightReveal = 0.0;
+        } else if (elapsed < openStart + openDur) {
+          var tOpen = (elapsed - openStart) / openDur;
+          cabinLightReveal = tOpen * tOpen * (3.0 - 2.0 * tOpen);
+        } else {
+          cabinLightReveal = 1.0;
+        }
+        if (!titleRevealed && cabinLightReveal >= CONFIG.opening.titleRevealRatio) {
+          titleRevealed = true;
+          ui.revealTitle();
+        }
+      }
+      hemiLight.intensity = 0.34 + 0.14 * cabinLightReveal;
 
       skyUniforms.uTime.value = elapsed;
       starUniforms.uTime.value = elapsed;
@@ -3107,7 +3807,8 @@
       );
       camera.lookAt(lookTarget);
 
-      // Smooth hover & burst responses on Moon and Cabin
+      // Smooth hover & burst responses on Dedicated Star, Moon and Cabin
+      starHoverBoost += ((hoveringStar ? 1 : 0) - starHoverBoost) * (1 - Math.exp(-dt * 6));
       moonHoverBoost += ((hoveringMoon ? 1 : 0) - moonHoverBoost) * (1 - Math.exp(-dt * 6));
       cabinHoverBoost += ((hoveringCabin ? 1 : 0) - cabinHoverBoost) * (1 - Math.exp(-dt * 6));
       cabinWarmthBurst *= Math.exp(-dt * 1.15);
@@ -3118,15 +3819,28 @@
         Math.sin(elapsed * 3.7 + 1.2) * 0.025 +
         Math.cos(elapsed * 5.8) * 0.015;
       var cabinEnergy = flicker * (1.0 + cabinHoverBoost * 0.16 + cabinWarmthBurst * 0.72);
+      var revealedEnergy = cabinEnergy * cabinLightReveal;
 
-      cabinMainLight.intensity = 3.8 * cabinEnergy;
-      cabinSideLight.intensity = 2.5 * cabinEnergy;
-      lightBeamMat.uniforms.uIntensity.value = cabinEnergy;
-      snowUniforms.uCabinBoost.value = 1.0 + cabinWarmthBurst * 0.85;
+      // Sync fireplace window glow, snow warm spill, footprint lighting & cabin point lights
+      windowSharedUniforms.uTime.value = elapsed;
+      windowSharedUniforms.uReveal.value = cabinLightReveal;
+      windowSharedUniforms.uFireBoost.value = 1.0 + cabinHoverBoost * 0.18 + cabinWarmthBurst * 0.72;
+      warmSpillUniforms.uReveal.value = cabinLightReveal;
+      warmSpillUniforms.uBoost.value = 1.0 + cabinHoverBoost * 0.12 + cabinWarmthBurst * 0.55;
+      footprintUniforms.uReveal.value = cabinLightReveal;
+
+      cabinMainLight.intensity = 3.8 * revealedEnergy;
+      cabinSideLight.intensity = 2.5 * revealedEnergy;
+      lightBeamMat.uniforms.uIntensity.value = revealedEnergy;
+      snowUniforms.uCabinBoost.value = cabinLightReveal * (1.0 + cabinWarmthBurst * 0.85);
+
+      lanternCoreMat.color.copy(unlitBulbColor).lerp(litLanternCoreColor, cabinLightReveal);
+      pathLanternBulbMat.color.copy(unlitBulbColor).lerp(litPathLanternColor, cabinLightReveal);
+      bulbMat.color.copy(unlitBulbColor).lerp(litEaveBulbColor, cabinLightReveal);
 
       for (var gi = 0; gi < cabinGlowSprites.length; gi++) {
         var gs = cabinGlowSprites[gi];
-        gs.material.opacity = Math.min(1.0, gs.userData.baseOpacity * (0.94 + cabinEnergy * 0.09 + cabinWarmthBurst * 0.32));
+        gs.material.opacity = Math.min(1.0, gs.userData.baseOpacity * (0.94 + cabinEnergy * 0.09 + cabinWarmthBurst * 0.32)) * cabinLightReveal;
         var sc = gs.userData.baseScale * (0.985 + cabinEnergy * 0.015 + cabinWarmthBurst * 0.2);
         gs.scale.set(sc, sc, 1);
       }
@@ -3135,13 +3849,30 @@
       for (var fli = 0; fli < fairyLightSprites.length; fli++) {
         var fls = fairyLightSprites[fli];
         var tw = 0.78 + 0.22 * Math.sin(elapsed * 2.1 + fls.userData.phase);
-        fls.material.opacity = Math.min(0.95, (0.48 + cabinWarmthBurst * 0.32) * tw);
+        fls.material.opacity = Math.min(0.95, (0.48 + cabinWarmthBurst * 0.32) * tw) * cabinLightReveal;
         var flSc = (0.62 + cabinWarmthBurst * 0.22) * (0.9 + tw * 0.14);
         fls.scale.set(flSc, flSc, 1);
       }
+
+      // Cabin-to-cedar string lights alternating gently at the same brightness as eave lights
+      var altEven = prefersReducedMotion ? 0.82 : (0.5 + 0.5 * Math.sin(elapsed * 1.9));
+      var altOdd = prefersReducedMotion ? 0.82 : (1.0 - altEven);
+      bulbMatA.color.copy(unlitBulbColor).lerp(litStringAColor, cabinLightReveal * (0.58 + 0.42 * altEven));
+      bulbMatB.color.copy(unlitBulbColor).lerp(litStringBColor, cabinLightReveal * (0.58 + 0.42 * altOdd));
+      for (var tsi = 0; tsi < treeStringLights.length; tsi++) {
+        var tsl = treeStringLights[tsi];
+        var phaseWave = prefersReducedMotion
+          ? 0.82
+          : (0.5 + 0.5 * Math.sin(elapsed * 1.9 + (tsl.isEven ? 0.0 : Math.PI) + tsl.offset * 0.35));
+        var tsTw = 0.58 + 0.42 * phaseWave;
+        tsl.halo.material.opacity = Math.min(0.92, (0.46 + cabinWarmthBurst * 0.3) * tsTw) * cabinLightReveal;
+        var tsSc = (0.6 + cabinWarmthBurst * 0.2) * (0.86 + tsTw * 0.22);
+        tsl.halo.scale.set(tsSc, tsSc, 1);
+      }
+
       var lanternFlicker = 1.0 + Math.sin(elapsed * 2.4 + 0.7) * 0.06 + cabinWarmthBurst * 0.45;
-      pathLanternLight.intensity = 1.65 * lanternFlicker;
-      pathLanternHalo.material.opacity = Math.min(0.95, 0.72 * lanternFlicker);
+      pathLanternLight.intensity = 1.65 * lanternFlicker * cabinLightReveal;
+      pathLanternHalo.material.opacity = Math.min(0.95, 0.72 * lanternFlicker) * cabinLightReveal;
       var lSc = 2.85 * (0.96 + lanternFlicker * 0.05);
       pathLanternHalo.scale.set(lSc, lSc, 1);
 
@@ -3152,8 +3883,24 @@
           wm.baseY + Math.cos(elapsed * wm.speed * 0.8 + wm.phase) * wm.amp * 0.7,
           wm.baseZ + Math.sin(elapsed * wm.speed * 0.6 + wm.phase) * wm.amp * 0.6
         );
-        wm.sprite.material.opacity = (0.28 + 0.34 * (0.5 + 0.5 * Math.sin(elapsed * 1.4 + wm.phase))) * (1.0 + cabinWarmthBurst * 0.4);
+        wm.sprite.material.opacity =
+          (0.28 + 0.34 * (0.5 + 0.5 * Math.sin(elapsed * 1.4 + wm.phase))) * (1.0 + cabinWarmthBurst * 0.4) * cabinLightReveal;
       }
+
+      // Dedicated breathing star slow pulse + hover & click flare
+      var starClickFlare = 0;
+      if (starClickPulseAge < 1.35) {
+        starClickPulseAge += dt;
+        var spNorm = Math.min(1.0, starClickPulseAge / 1.35);
+        starClickFlare = Math.sin(spNorm * Math.PI) * (1.0 - spNorm * 0.35);
+      }
+      var starBreath = prefersReducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(elapsed * 1.15));
+      var starScale = (5.0 + starBreath * 1.35) * (1.0 + starHoverBoost * 0.16 + starClickFlare * 0.42);
+      dedicatedStarSprite.scale.set(starScale, starScale, 1);
+      dedicatedStarSprite.material.opacity = Math.min(1.0, 0.78 + starBreath * 0.2 + starHoverBoost * 0.12 + starClickFlare * 0.22);
+      var starHaloSc = (12.8 + starBreath * 3.4) * (1.0 + starHoverBoost * 0.18 + starClickFlare * 0.45);
+      dedicatedStarHalo.scale.set(starHaloSc, starHaloSc, 1);
+      dedicatedStarHalo.material.opacity = Math.min(0.75, 0.2 + starBreath * 0.14 + starHoverBoost * 0.12 + starClickFlare * 0.28);
 
       // Expanding warm golden snow-ripple around cabin on click
       if (cabinRippleAge < 1.8) {
@@ -3266,6 +4013,52 @@
         puff.sprite.scale.set(puffScale, puffScale * 0.85, 1);
         puff.sprite.material.opacity =
           smoothstep(0.0, 0.16, pNorm) * (1.0 - smoothstep(0.46, 1.0, pNorm)) * (0.22 + cabinWarmthBurst * 0.12);
+      }
+
+      // Occasional fuzzy chimney smoke heart (every 25-40s) curling gently upward then dissolving
+      if (!prefersReducedMotion) {
+        if (!smokeHeartState.active && elapsed >= smokeHeartState.nextTrigger && cabinLightReveal > 0.85) {
+          smokeHeartState.active = true;
+          smokeHeartState.age = 0;
+        }
+        if (smokeHeartState.active) {
+          smokeHeartState.age += dt;
+          var shDur = CONFIG.smokeHeart.durationSec;
+          var shNorm = smokeHeartState.age / shDur;
+          if (shNorm >= 1.0) {
+            smokeHeartState.active = false;
+            smokeHeartState.nextTrigger =
+              elapsed +
+              CONFIG.smokeHeart.minIntervalSec +
+              Math.random() * (CONFIG.smokeHeart.maxIntervalSec - CONFIG.smokeHeart.minIntervalSec);
+            for (var shReset = 0; shReset < smokeHeartSprites.length; shReset++) {
+              smokeHeartSprites[shReset].visible = false;
+              smokeHeartSprites[shReset].material.opacity = 0;
+            }
+          } else {
+            var formEase = smoothstep(0.0, 0.38, shNorm);
+            var dissolve = 1.0 - smoothstep(0.58, 1.0, shNorm);
+            var driftX = ambientWindX * smokeHeartState.age * 0.32 + 0.25;
+            var riseY = 0.55 + smokeHeartState.age * 0.62;
+            var spread = 0.28 + formEase * 0.78 + Math.max(0, shNorm - 0.58) * 0.75;
+            var puffBaseAlpha = smoothstep(0.0, 0.24, shNorm) * dissolve * 0.19;
+            for (var shi = 0; shi < smokeHeartSprites.length; shi++) {
+              var shS = smokeHeartSprites[shi];
+              var shO = smokeHeartOffsets[shi];
+              shS.visible = true;
+              var wispX = Math.sin(elapsed * 0.9 + shO.phase) * 0.12 * shNorm;
+              var wispY = Math.cos(elapsed * 0.8 + shO.phase) * 0.1 * shNorm;
+              shS.position.set(
+                chimneyTopWorld.x + driftX + (shO.x + shO.jitterX * shNorm) * spread + wispX,
+                chimneyTopWorld.y + riseY + (shO.y + shO.jitterY * shNorm) * spread + wispY,
+                chimneyTopWorld.z + Math.sin(shO.phase) * 0.18 * spread
+              );
+              var shSc = 0.62 + shNorm * 1.15;
+              shS.scale.set(shSc, shSc * 0.9, 1);
+              shS.material.opacity = puffBaseAlpha;
+            }
+          }
+        }
       }
 
       for (var mi = 0; mi < mistLayers.length; mi++) {
