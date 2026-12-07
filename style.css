@@ -87,19 +87,8 @@ body {
 }
 
 /* ==========================================================================
-   Centered First-Snow Message (Placed in Open Upper-Center Night Sky)
+   Centered First-Snow Message & Opening Sequence Reveal
    ========================================================================== */
-
-@keyframes confessionReveal {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 
 .corner-dedication {
   position: fixed;
@@ -113,7 +102,11 @@ body {
   letter-spacing: 0.16em;
   color: rgba(212, 226, 246, 0.62);
   text-shadow: 0 1px 12px rgba(2, 6, 18, 0.85);
-  animation: confessionReveal 2s var(--ease-out) 0.9s both;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 1.8s var(--ease-out) 0.6s,
+    transform 1.8s var(--ease-out) 0.6s;
 }
 
 .confession-container {
@@ -139,7 +132,11 @@ body {
   text-shadow:
     0 2px 20px rgba(2, 6, 18, 0.85),
     0 0 36px rgba(178, 208, 246, 0.2);
-  animation: confessionReveal 1.7s var(--ease-out) 0.25s both;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 1.85s var(--ease-out),
+    transform 1.85s var(--ease-out);
 }
 
 .confession-sub {
@@ -151,7 +148,45 @@ body {
   letter-spacing: 0.14em;
   color: var(--text-muted);
   text-shadow: 0 2px 14px rgba(2, 6, 18, 0.9);
-  animation: confessionReveal 1.6s var(--ease-out) 0.65s both;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 1.75s var(--ease-out) 0.45s,
+    transform 1.75s var(--ease-out) 0.45s;
+}
+
+/* Held invisible during opening dark snow & cabin warm-up, then released cleanly */
+.opening-pending .corner-dedication,
+.opening-pending .confession-text,
+.opening-pending .confession-sub {
+  opacity: 0;
+  transform: translateY(14px);
+}
+
+/* Floating subtle whisper shown when clicking the dedicated star */
+.star-message {
+  position: fixed;
+  z-index: 6;
+  pointer-events: none;
+  font-family: var(--font-serif);
+  font-weight: 300;
+  font-size: var(--text-sm);
+  letter-spacing: 0.12em;
+  color: #f7ebd4;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 14px rgba(2, 6, 18, 0.92),
+    0 0 22px rgba(255, 232, 186, 0.34);
+  transform: translate(-50%, 6px);
+  opacity: 0;
+  transition:
+    opacity 0.65s var(--ease-out),
+    transform 0.65s var(--ease-out);
+}
+
+.star-message.is-visible {
+  opacity: 0.94;
+  transform: translate(-50%, 0);
 }
 
 /* Quiet bottom interaction cue over grounded lower edge */
@@ -314,14 +349,18 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .opening-pending .corner-dedication,
+  .opening-pending .confession-text,
+  .opening-pending .confession-sub,
   .corner-dedication,
   .confession-text,
   .confession-sub {
-    animation: none;
     opacity: 1;
     transform: none;
+    transition: none;
   }
 
+  .star-message,
   .interaction-hint,
   .music-toggle-btn {
     transition: none;

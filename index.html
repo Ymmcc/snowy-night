@@ -7,6 +7,16 @@
   <meta name="theme-color" content="#040a18" />
   <title>初雪快乐 · Snowy Night</title>
 
+  <!-- Opening sequence guard: keeps title hidden until cabin warm lights bloom (skipped for reduced motion) -->
+  <script>
+    (function () {
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reduce) {
+        document.documentElement.classList.add('opening-pending');
+      }
+    })();
+  </script>
+
   <!-- Single poetic serif family paired with native sans UI (2 font families total; China-accessible mirror) -->
   <link rel="preconnect" href="https://fonts.loli.net" />
   <link rel="preconnect" href="https://gstatic.loli.net" crossorigin />
@@ -23,6 +33,9 @@
 
     <!-- Quiet corner dedication -->
     <p class="corner-dedication">致安安小宝贝</p>
+
+    <!-- Floating soft message revealed when clicking the dedicated star -->
+    <p id="star-message" class="star-message" aria-live="polite"></p>
 
     <!-- Centered sincere first-snow message placed in open upper-center night sky -->
     <section id="confession-container" class="confession-container">
