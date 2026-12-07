@@ -101,6 +101,21 @@ body {
   }
 }
 
+.corner-dedication {
+  position: fixed;
+  top: max(26px, env(safe-area-inset-top, 26px));
+  left: max(26px, env(safe-area-inset-left, 26px));
+  z-index: 5;
+  pointer-events: none;
+  font-family: var(--font-serif);
+  font-weight: 300;
+  font-size: var(--text-sm);
+  letter-spacing: 0.16em;
+  color: rgba(212, 226, 246, 0.62);
+  text-shadow: 0 1px 12px rgba(2, 6, 18, 0.85);
+  animation: confessionReveal 2s var(--ease-out) 0.9s both;
+}
+
 .confession-container {
   position: fixed;
   left: 50%;
@@ -260,6 +275,12 @@ body {
    ========================================================================== */
 
 @media (max-width: 640px) {
+  .corner-dedication {
+    top: max(22px, env(safe-area-inset-top, 22px));
+    left: max(18px, env(safe-area-inset-left, 18px));
+    letter-spacing: 0.12em;
+  }
+
   .confession-container {
     top: 32%;
     width: 92vw;
@@ -288,11 +309,12 @@ body {
   .interaction-hint {
     left: 50%;
     bottom: max(28px, env(safe-area-inset-bottom, 28px));
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .corner-dedication,
   .confession-text,
   .confession-sub {
     animation: none;

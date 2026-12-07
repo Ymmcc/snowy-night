@@ -756,13 +756,20 @@
         '  col += vec3(0.68, 0.78, 0.94) * tightScatter;',
         '',
         '  if (dir.y > 0.02) {',
+        '    // Subtle diagonal winter Milky Way stardust band across the starry sky',
+        '    float bandCoord = dir.x * 0.58 - dir.y * 0.82 + 0.24;',
+        '    float bandMask = exp(-bandCoord * bandCoord * 11.5) * smoothstep(0.06, 0.34, dir.y) * smoothstep(0.95, 0.45, dir.y);',
+        '    float dust = fbm(vec2(dir.x * 4.5 + dir.z * 2.2, dir.y * 4.2 + uTime * 0.004));',
+        '    vec3 milkyCol = mix(vec3(0.18, 0.28, 0.48), vec3(0.42, 0.46, 0.62), dust);',
+        '    col += milkyCol * bandMask * smoothstep(0.32, 0.78, dust) * 0.26;',
+        '',
         '    vec2 uv = dir.xz / (dir.y + 0.35) * 1.15;',
         '    uv.x += uTime * 0.007;',
         '    uv.y -= uTime * 0.0025;',
         '    float cloud = fbm(uv);',
         '    float veil = smoothstep(0.48, 0.80, cloud) * smoothstep(0.03, 0.22, dir.y) * (1.0 - smoothstep(0.55, 0.92, dir.y));',
-        '    vec3 cloudCol = mix(vec3(0.09, 0.17, 0.30), vec3(0.46, 0.60, 0.80), pow(moonDot, 3.0));',
-        '    col = mix(col, cloudCol, veil * 0.20);',
+        '    vec3 cloudCol = mix(vec3(0.09, 0.17, 0.30), vec3(0.48, 0.62, 0.82), pow(moonDot, 3.0));',
+        '    col = mix(col, cloudCol, veil * 0.22);',
         '  }',
         '',
         '  float below = smoothstep(-0.04, 0.04, dir.y);',
@@ -775,12 +782,13 @@
     scene.add(new THREE.Mesh(skyGeo, skyMat));
 
     /* --------------------------------------------------------------------
-       B. Delicate Twinkling Starfield
+       B. Delicate Twinkling Starfield (with Soft Warm/Ice Star Tints)
        -------------------------------------------------------------------- */
     var starRand = seededRandom(5102);
     var starPositions = new Float32Array(preset.starCount * 3);
     var starSizes = new Float32Array(preset.starCount);
     var starPhases = new Float32Array(preset.starCount);
+    var starTints = new Float32Array(preset.starCount);
 
     for (var si = 0; si < preset.starCount; si++) {
       var theta = starRand() * Math.PI * 2;
@@ -789,14 +797,16 @@
       starPositions[si * 3] = sr * Math.sin(phi) * Math.cos(theta);
       starPositions[si * 3 + 1] = sr * Math.cos(phi);
       starPositions[si * 3 + 2] = sr * Math.sin(phi) * Math.sin(theta);
-      starSizes[si] = 0.75 + Math.pow(starRand(), 2.3) * 2.1;
+      starSizes[si] = 0.78 + Math.pow(starRand(), 2.25) * 2.25;
       starPhases[si] = starRand() * Math.PI * 2;
+      starTints[si] = starRand();
     }
 
     var starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
     starGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1));
+    starGeo.setAttribute('aTint', new THREE.BufferAttribute(starTints, 1));
 
     var starUniforms = {
       uTime: { value: 0 },
@@ -813,27 +823,34 @@
       vertexShader: [
         'attribute float aSize;',
         'attribute float aPhase;',
+        'attribute float aTint;',
         'uniform float uTime;',
         'uniform float uPixelRatio;',
         'uniform vec3 uMoonDir;',
         'varying float vAlpha;',
+        'varying float vTint;',
         'void main() {',
+        '  vTint = aTint;',
         '  vec3 dir = normalize(position);',
         '  float horizonFade = smoothstep(0.05, 0.30, dir.y);',
         '  float moonProximity = smoothstep(0.996, 0.94, dot(dir, normalize(uMoonDir)));',
-        '  float twinkle = 0.62 + 0.38 * sin(uTime * (0.85 + fract(aPhase) * 1.35) + aPhase);',
-        '  vAlpha = horizonFade * moonProximity * twinkle * 0.82;',
+        '  float twinkle = 0.60 + 0.40 * sin(uTime * (0.85 + fract(aPhase) * 1.45) + aPhase);',
+        '  vAlpha = horizonFade * moonProximity * twinkle * 0.86;',
         '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
-        '  gl_PointSize = aSize * uPixelRatio * 1.65;',
+        '  gl_PointSize = aSize * uPixelRatio * 1.72;',
         '}'
       ].join('\n'),
       fragmentShader: [
         'varying float vAlpha;',
+        'varying float vTint;',
         'void main() {',
         '  float d = length(gl_PointCoord - vec2(0.5));',
         '  float glow = smoothstep(0.5, 0.04, d);',
-        '  glow = pow(glow, 1.75);',
-        '  gl_FragColor = vec4(0.84, 0.91, 1.0, glow * vAlpha);',
+        '  glow = pow(glow, 1.7);',
+        '  vec3 iceStar = vec3(0.80, 0.90, 1.0);',
+        '  vec3 warmStar = vec3(1.0, 0.93, 0.80);',
+        '  vec3 col = mix(iceStar, warmStar, smoothstep(0.55, 0.95, vTint));',
+        '  gl_FragColor = vec4(col, glow * vAlpha);',
         '}'
       ].join('\n')
     });
@@ -1213,8 +1230,15 @@
       var cdx = tx - (CABIN_POS.x - 0.9);
       var cdz = tz - (CABIN_POS.z + 1.9);
       var cDist = Math.sqrt(cdx * cdx + cdz * cdz);
-      var warmSpill = Math.exp(-cDist * cDist / 28.0) * 0.82;
-      tmpColor.lerp(snowWarm, warmSpill);
+      var warmSpill = Math.exp(-cDist * cDist / 32.0) * 0.86;
+
+      // Secondary warm honey glow pool under the path lantern beside the snowy trail
+      var ldx = tx - (CABIN_POS.x - 3.35);
+      var ldz = tz - (CABIN_POS.z + 3.85);
+      var lDist = Math.sqrt(ldx * ldx + ldz * ldz);
+      var lanternSpill = Math.exp(-lDist * lDist / 13.5) * 0.62;
+
+      tmpColor.lerp(snowWarm, Math.min(0.92, warmSpill + lanternSpill));
 
       tColors[vi * 3] = tmpColor.r;
       tColors[vi * 3 + 1] = tmpColor.g;
@@ -1229,20 +1253,88 @@
         terrainGeo,
         new THREE.MeshStandardMaterial({
           vertexColors: true,
-          roughness: 0.93,
+          roughness: 0.92,
           metalness: 0.02
         })
       )
     );
 
+    // Delicate powder-snow surface diamond glints twinkling gently in moonlight & cabin glow
+    var glintCount = tierName === 'high' ? 160 : (tierName === 'medium' ? 100 : 55);
+    var glintPos = new Float32Array(glintCount * 3);
+    var glintPhase = new Float32Array(glintCount);
+    var glintWarm = new Float32Array(glintCount);
+    var glintRand = seededRandom(3119);
+
+    for (var giIdx = 0; giIdx < glintCount; giIdx++) {
+      var gx = (glintRand() - 0.5) * 44;
+      var gz = -22 + glintRand() * 34;
+      glintPos[giIdx * 3] = gx;
+      glintPos[giIdx * 3 + 1] = getGroundHeight(gx, gz) + 0.08;
+      glintPos[giIdx * 3 + 2] = gz;
+      glintPhase[giIdx] = glintRand() * Math.PI * 2;
+      var dgC = Math.hypot(gx - (CABIN_POS.x - 1.5), gz - (CABIN_POS.z + 2.2));
+      glintWarm[giIdx] = Math.exp(-dgC * dgC / 48.0);
+    }
+
+    var glintGeo = new THREE.BufferGeometry();
+    glintGeo.setAttribute('position', new THREE.BufferAttribute(glintPos, 3));
+    glintGeo.setAttribute('aPhase', new THREE.BufferAttribute(glintPhase, 1));
+    glintGeo.setAttribute('aWarm', new THREE.BufferAttribute(glintWarm, 1));
+
+    var glintUniforms = {
+      uTime: { value: 0 },
+      uPixelRatio: { value: renderer.getPixelRatio() }
+    };
+
+    var glintMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: glintUniforms,
+      vertexShader: [
+        'attribute float aPhase;',
+        'attribute float aWarm;',
+        'uniform float uTime;',
+        'uniform float uPixelRatio;',
+        'varying float vAlpha;',
+        'varying float vWarm;',
+        'void main() {',
+        '  vWarm = aWarm;',
+        '  float wave = pow(max(0.0, sin(uTime * (0.9 + fract(aPhase) * 0.9) + aPhase)), 10.0);',
+        '  vAlpha = wave * (0.55 + aWarm * 0.35);',
+        '  vec4 mvPos = modelViewMatrix * vec4(position, 1.0);',
+        '  float dist = max(1.0, -mvPos.z);',
+        '  gl_PointSize = clamp((68.0 / dist) * uPixelRatio, 1.5, 9.0 * uPixelRatio);',
+        '  gl_Position = projectionMatrix * mvPos;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'varying float vAlpha;',
+        'varying float vWarm;',
+        'void main() {',
+        '  if (vAlpha < 0.01) discard;',
+        '  vec2 p = gl_PointCoord - vec2(0.5);',
+        '  float r = length(p);',
+        '  if (r > 0.5) discard;',
+        '  float crossSpark = exp(-abs(p.x) * 14.0) * exp(-abs(p.y) * 4.5) + exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 4.5);',
+        '  float core = exp(-r * r * 18.0);',
+        '  vec3 col = mix(vec3(0.84, 0.93, 1.0), vec3(1.0, 0.88, 0.66), vWarm);',
+        '  gl_FragColor = vec4(col, clamp(core + crossSpark * 0.35, 0.0, 1.0) * vAlpha);',
+        '}'
+      ].join('\n')
+    });
+    scene.add(new THREE.Points(glintGeo, glintMat));
+
     /* --------------------------------------------------------------------
-       G. Slender Nordic Snow-Cedar Silhouettes
+       G. Softly Snow-Frosted Slender Nordic Cedar Silhouettes
        -------------------------------------------------------------------- */
     function buildCedarGeometry() {
       var parts = [];
-      var darkPine = new THREE.Color(0x040a16);
-      var midPine = new THREE.Color(0x081529);
-      var frostRim = new THREE.Color(0x2d4b72);
+      var darkPine = new THREE.Color(0x050c1b);
+      var midPine = new THREE.Color(0x0a1932);
+      var frostRim = new THREE.Color(0x4c719e);
+      var snowCrown = new THREE.Color(0x88abcf);
 
       function colorizeGeo(geo, bottomC, topC, yMin, yMax) {
         var pos = geo.attributes.position;
@@ -1251,7 +1343,7 @@
         for (var i = 0; i < pos.count; i++) {
           var y = pos.getY(i);
           var t = Math.max(0, Math.min(1, (y - yMin) / Math.max(0.001, yMax - yMin)));
-          c.copy(bottomC).lerp(topC, Math.pow(t, 1.85));
+          c.copy(bottomC).lerp(topC, Math.pow(t, 1.65));
           cols[i * 3] = c.r;
           cols[i * 3 + 1] = c.g;
           cols[i * 3 + 2] = c.b;
@@ -1260,9 +1352,9 @@
         return geo;
       }
 
-      var trunk = new THREE.CylinderGeometry(0.08, 0.16, 1.5, 6);
+      var trunk = new THREE.CylinderGeometry(0.08, 0.16, 1.5, 8);
       trunk.translate(0, 0.75, 0);
-      parts.push(colorizeGeo(trunk, new THREE.Color(0x06070c), new THREE.Color(0x0c0e16), 0, 1.5));
+      parts.push(colorizeGeo(trunk, new THREE.Color(0x07080e), new THREE.Color(0x10121c), 0, 1.5));
 
       var tiers = [
         { r: 1.32, h: 1.95, y: 1.85 },
@@ -1276,20 +1368,20 @@
 
       for (var ti = 0; ti < tiers.length; ti++) {
         var tCfg = tiers[ti];
-        var cone = new THREE.ConeGeometry(tCfg.r, tCfg.h, 9, 2, false);
+        var cone = new THREE.ConeGeometry(tCfg.r, tCfg.h, 12, 2, false);
         var cp = cone.attributes.position;
         for (var k = 0; k < cp.count; k++) {
           var vy = cp.getY(k);
           if (vy < 0.05) {
-            var jitter = 0.86 + rRand() * 0.28;
+            var jitter = 0.88 + rRand() * 0.24;
             cp.setX(k, cp.getX(k) * jitter);
             cp.setZ(k, cp.getZ(k) * jitter);
-            cp.setY(k, vy - rRand() * 0.22);
+            cp.setY(k, vy - rRand() * 0.18);
           }
         }
         cone.translate(0, tCfg.y, 0);
         cone.computeVertexNormals();
-        var topTint = ti >= 3 ? frostRim : midPine.clone().lerp(frostRim, 0.38);
+        var topTint = ti >= 4 ? snowCrown : (ti >= 2 ? frostRim : midPine.clone().lerp(frostRim, 0.45));
         parts.push(colorizeGeo(cone, darkPine, topTint, tCfg.y - tCfg.h * 0.5, tCfg.y + tCfg.h * 0.5));
       }
 
@@ -1299,9 +1391,9 @@
     var cedarGeo = buildCedarGeometry();
     var cedarMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.96,
+      roughness: 0.94,
       metalness: 0.01,
-      flatShading: true
+      flatShading: false
     });
 
     var treeRand = seededRandom(1206);
@@ -1681,7 +1773,7 @@
       var smSprite = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: mistTex,
-          color: 0x9ab4d4,
+          color: sm % 3 === 0 ? 0xc2c8dc : 0x9ab4d4,
           transparent: true,
           opacity: 0,
           depthWrite: false
@@ -1695,6 +1787,158 @@
         phase: smokeRand() * Math.PI * 2,
         driftSpeed: 0.24 + smokeRand() * 0.15,
         riseSpeed: 0.44 + smokeRand() * 0.16
+      });
+    }
+
+    // Warm golden fairy string lights draped along front roof eaves & porch roof
+    var fairyLightSprites = [];
+    var bulbGeo = new THREE.SphereGeometry(0.045, 8, 8);
+    var bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff0be, fog: false });
+    var fairyCoords = [];
+    // Left front gable slope (6 warm pearls)
+    for (var fl = 0; fl < 6; fl++) {
+      var ft = fl / 5;
+      fairyCoords.push([-2.05 + ft * 1.98, 2.52 + ft * 1.66, bodyD * 0.5 + 0.48]);
+    }
+    // Right front gable slope (5 warm pearls)
+    for (var fr = 1; fr <= 5; fr++) {
+      var frt = fr / 5;
+      fairyCoords.push([frt * 2.02, 4.18 - frt * 1.66, bodyD * 0.5 + 0.48]);
+    }
+    // Front porch eave (5 warm pearls)
+    for (var fp = 0; fp < 5; fp++) {
+      var fpt = fp / 4;
+      fairyCoords.push([0.0 + fpt * 1.52, 2.08 + Math.sin(fpt * Math.PI) * -0.05, bodyD * 0.5 + 1.04]);
+    }
+
+    for (var fi = 0; fi < fairyCoords.length; fi++) {
+      var fc = fairyCoords[fi];
+      var bulb = new THREE.Mesh(bulbGeo, bulbMat);
+      bulb.position.set(fc[0], fc[1], fc[2]);
+      cabinGroup.add(bulb);
+
+      var bHalo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: warmAmberGlowTex,
+          color: 0xffd782,
+          transparent: true,
+          opacity: 0.54,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      bHalo.position.set(fc[0], fc[1], fc[2] + 0.04);
+      bHalo.scale.set(0.66, 0.66, 1);
+      bHalo.userData.phase = fi * 0.85;
+      cabinGroup.add(bHalo);
+      fairyLightSprites.push(bHalo);
+    }
+
+    // Cozy Snow-Capped Wooden Path Lantern beside the winding trail leading to the cabin
+    var pathLanternPos = { x: CABIN_POS.x - 3.35, z: CABIN_POS.z + 3.85 };
+    var pathLanternY = getGroundHeight(pathLanternPos.x, pathLanternPos.z);
+    var pathLanternGroup = new THREE.Group();
+    pathLanternGroup.position.set(pathLanternPos.x, pathLanternY, pathLanternPos.z);
+    scene.add(pathLanternGroup);
+
+    var lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.075, 1.78, 8), darkTimberMat);
+    lanternPost.position.set(0, 0.85, 0);
+    pathLanternGroup.add(lanternPost);
+
+    var lanternArm = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.06), darkTimberMat);
+    lanternArm.position.set(0.2, 1.66, 0);
+    pathLanternGroup.add(lanternArm);
+
+    var lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.14, 6), darkTimberMat);
+    lanternCap.position.set(0.38, 1.54, 0);
+    pathLanternGroup.add(lanternCap);
+
+    var lanternSnowCap = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.1, 6), snowRoofMat);
+    lanternSnowCap.position.set(0.38, 1.59, 0);
+    pathLanternGroup.add(lanternSnowCap);
+
+    var pathLanternBulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffebb0, fog: false })
+    );
+    pathLanternBulb.position.set(0.38, 1.38, 0);
+    pathLanternGroup.add(pathLanternBulb);
+
+    var pathLanternHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: warmAmberGlowTex,
+        color: 0xffc86e,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    pathLanternHalo.position.set(0.38, 1.38, 0.05);
+    pathLanternHalo.scale.set(2.9, 2.9, 1);
+    pathLanternGroup.add(pathLanternHalo);
+
+    var pathLanternLight = new THREE.PointLight(0xffb452, 1.65, 12, 1.75);
+    pathLanternLight.position.set(0.38, 1.45, 0.25);
+    pathLanternGroup.add(pathLanternLight);
+
+    // Rustic snow-dusted wooden garden fence nestled to the right of the cabin
+    var fenceGroup = new THREE.Group();
+    fenceGroup.position.set(CABIN_POS.x + 2.6, getGroundHeight(CABIN_POS.x + 2.6, CABIN_POS.z + 1.2), CABIN_POS.z + 1.2);
+    fenceGroup.rotation.y = -0.58;
+    scene.add(fenceGroup);
+
+    for (var fpIdx = 0; fpIdx < 4; fpIdx++) {
+      var fx = fpIdx * 0.72;
+      var fPost = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.78, 0.09), darkTimberMat);
+      fPost.position.set(fx, 0.32, 0);
+      fenceGroup.add(fPost);
+
+      var fCap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.11), snowRoofMat);
+      fCap.position.set(fx, 0.72, 0);
+      fenceGroup.add(fCap);
+    }
+    var railTop = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.065, 0.05), darkTimberMat);
+    railTop.position.set(1.08, 0.54, 0);
+    fenceGroup.add(railTop);
+    var railSnow = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.045, 0.055), snowRoofMat);
+    railSnow.position.set(1.08, 0.59, 0);
+    fenceGroup.add(railSnow);
+    var railLow = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.065, 0.05), darkTimberMat);
+    railLow.position.set(1.08, 0.28, 0);
+    fenceGroup.add(railLow);
+
+    // Dreamy warm golden glow-motes drifting softly around the cabin & path lantern
+    var warmMotes = [];
+    var moteCount = tierName === 'low' ? 12 : 22;
+    var moteRand = seededRandom(8088);
+    for (var wm = 0; wm < moteCount; wm++) {
+      var moteSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: warmAmberGlowTex,
+          color: 0xffdfa0,
+          transparent: true,
+          opacity: 0.45,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      var nearLantern = wm < moteCount * 0.36;
+      var baseX = (nearLantern ? pathLanternPos.x : CABIN_POS.x - 0.4) + (moteRand() - 0.5) * (nearLantern ? 3.2 : 6.4);
+      var baseZ = (nearLantern ? pathLanternPos.z : CABIN_POS.z + 1.6) + (moteRand() - 0.5) * (nearLantern ? 3.2 : 5.4);
+      var baseY = getGroundHeight(baseX, baseZ) + 0.6 + moteRand() * 3.0;
+      var ms = 0.24 + moteRand() * 0.34;
+      moteSprite.position.set(baseX, baseY, baseZ);
+      moteSprite.scale.set(ms, ms, 1);
+      scene.add(moteSprite);
+      warmMotes.push({
+        sprite: moteSprite,
+        baseX: baseX,
+        baseY: baseY,
+        baseZ: baseZ,
+        phase: moteRand() * Math.PI * 2,
+        speed: 0.35 + moteRand() * 0.45,
+        amp: 0.22 + moteRand() * 0.35
       });
     }
 
@@ -2761,6 +3005,7 @@
       snowUniforms.uPixelRatio.value = dpr;
       starUniforms.uPixelRatio.value = dpr;
       sparkUniforms.uPixelRatio.value = dpr;
+      glintUniforms.uPixelRatio.value = dpr;
     }
 
     updateResponsiveLayout();
@@ -2823,6 +3068,7 @@
       skyUniforms.uTime.value = elapsed;
       starUniforms.uTime.value = elapsed;
       snowUniforms.uTime.value = elapsed;
+      glintUniforms.uTime.value = elapsed;
 
       // Occasional quiet natural shooting star in the starry sky
       if (elapsed >= nextAmbientMeteorTime) {
@@ -2883,6 +3129,30 @@
         gs.material.opacity = Math.min(1.0, gs.userData.baseOpacity * (0.94 + cabinEnergy * 0.09 + cabinWarmthBurst * 0.32));
         var sc = gs.userData.baseScale * (0.985 + cabinEnergy * 0.015 + cabinWarmthBurst * 0.2);
         gs.scale.set(sc, sc, 1);
+      }
+
+      // Delicate warm twinkle along roof eave fairy lights & path lantern
+      for (var fli = 0; fli < fairyLightSprites.length; fli++) {
+        var fls = fairyLightSprites[fli];
+        var tw = 0.78 + 0.22 * Math.sin(elapsed * 2.1 + fls.userData.phase);
+        fls.material.opacity = Math.min(0.95, (0.48 + cabinWarmthBurst * 0.32) * tw);
+        var flSc = (0.62 + cabinWarmthBurst * 0.22) * (0.9 + tw * 0.14);
+        fls.scale.set(flSc, flSc, 1);
+      }
+      var lanternFlicker = 1.0 + Math.sin(elapsed * 2.4 + 0.7) * 0.06 + cabinWarmthBurst * 0.45;
+      pathLanternLight.intensity = 1.65 * lanternFlicker;
+      pathLanternHalo.material.opacity = Math.min(0.95, 0.72 * lanternFlicker);
+      var lSc = 2.85 * (0.96 + lanternFlicker * 0.05);
+      pathLanternHalo.scale.set(lSc, lSc, 1);
+
+      for (var wmi = 0; wmi < warmMotes.length; wmi++) {
+        var wm = warmMotes[wmi];
+        wm.sprite.position.set(
+          wm.baseX + Math.sin(elapsed * wm.speed + wm.phase) * wm.amp,
+          wm.baseY + Math.cos(elapsed * wm.speed * 0.8 + wm.phase) * wm.amp * 0.7,
+          wm.baseZ + Math.sin(elapsed * wm.speed * 0.6 + wm.phase) * wm.amp * 0.6
+        );
+        wm.sprite.material.opacity = (0.28 + 0.34 * (0.5 + 0.5 * Math.sin(elapsed * 1.4 + wm.phase))) * (1.0 + cabinWarmthBurst * 0.4);
       }
 
       // Expanding warm golden snow-ripple around cabin on click
