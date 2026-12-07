@@ -1543,16 +1543,15 @@
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
     terrainGeo.computeVertexNormals();
 
-    scene.add(
-      new THREE.Mesh(
-        terrainGeo,
-        new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.92,
-          metalness: 0.02
-        })
-      )
+    var terrainMesh = new THREE.Mesh(
+      terrainGeo,
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.02
+      })
     );
+    scene.add(terrainMesh);
 
     // Dynamic warm snow-spill glow layer conforming to snow terrain (blooms softly as cabin lights turn on!)
     var spillCenterX = CABIN_POS.x - 1.6;
@@ -2913,13 +2912,14 @@
         '',
         '  float dCabin = length(position - uCabinPos);',
         '  vWarmth = clamp(exp(-dCabin * dCabin / 46.0) * uCabinBoost, 0.0, 1.0);',
-        '  vBokeh = smoothstep(10.5, 3.0, dist);',
+        '  vBokeh = smoothstep(10.5, 3.0, dist) * (1.0 - aHeartMix * 0.78);',
         '',
         '  float sparkle = 0.84 + 0.16 * sin(uTime * (2.2 + fract(aSeed) * 2.5) + aSeed);',
         '  vAlpha = mix(aAlpha * sparkle, 1.0, aHeartMix);',
         '',
         '  float heartScale = 1.0 + aHeartMix * 0.92;',
-        '  float pointSize = aSize * heartScale * (215.0 / dist) * uPixelRatio;',
+        '  float heartDistNorm = mix(1.0, clamp(dist / 17.5, 0.42, 1.0), aHeartMix);',
+        '  float pointSize = aSize * heartScale * heartDistNorm * (215.0 / dist) * uPixelRatio;',
         '  gl_PointSize = clamp(pointSize, 1.8, 46.0 * uPixelRatio);',
         '  gl_Position = projectionMatrix * mvPos;',
         '}'
@@ -3027,7 +3027,18 @@
       dynamicPlane.setFromNormalAndCoplanarPoint(camForward, planePoint);
 
       raycaster.setFromCamera(ndcVec, camera);
-      return !!raycaster.ray.intersectPlane(dynamicPlane, outVec);
+      if (!raycaster.ray.intersectPlane(dynamicPlane, outVec)) {
+        return false;
+      }
+
+      // Keep hearts, vortices & pointer trails above the snow terrain near the bottom of the screen
+      var planeHitDist = outVec.distanceTo(camera.position);
+      var groundHits = raycaster.intersectObject(terrainMesh, false);
+      if (groundHits.length > 0 && groundHits[0].distance < planeHitDist) {
+        var safeDist = Math.max(4.6, groundHits[0].distance * 0.64);
+        outVec.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, safeDist);
+      }
+      return true;
     }
 
     function triggerMoonReaction() {
@@ -3207,11 +3218,13 @@
         return;
       }
 
+      var distRatio = Math.max(0.32, Math.min(1.0, intersectPoint.distanceTo(camera.position) / 19.0));
+
       // Immediate tactile ripple right where the user tapped
-      spawnTapRipple(intersectPoint, 0xffd2dc, 6.2);
+      spawnTapRipple(intersectPoint, 0xffd2dc, 6.2 * distRatio);
 
       var aspect = window.innerWidth / Math.max(1, window.innerHeight);
-      var heartRadius = aspect < 0.85 ? 2.25 : 2.75;
+      var heartRadius = (aspect < 0.85 ? 2.25 : 2.75) * distRatio;
 
       camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
       camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
@@ -3279,7 +3292,7 @@
         var sinT = Math.sin(t);
         var localX = 16 * sinT * sinT * sinT * fillFactor * heartScale;
         var localY = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * fillFactor * heartScale;
-        var localZ = (Math.random() - 0.5) * (isContour ? 0.35 : 0.75);
+        var localZ = (Math.random() - 0.5) * (isContour ? 0.35 : 0.75) * distRatio;
 
         var ox = camRight.x * localX + camUp.x * localY + camForward.x * localZ;
         var oy = camRight.y * localX + camUp.y * localY + camForward.y * localZ;
@@ -3308,7 +3321,7 @@
           depthWrite: false
         })
       );
-      auraSprite.position.copy(intersectPoint).addScaledVector(camForward, 0.35);
+      auraSprite.position.copy(intersectPoint).addScaledVector(camForward, 0.22 * distRatio);
       auraSprite.scale.set(heartRadius * 3.2, heartRadius * 3.0, 1);
       scene.add(auraSprite);
 
@@ -3940,9 +3953,10 @@
       if (vortexState.active) {
         vortexState.holdDuration += dt;
         vortexState.strength = Math.min(1.0, vortexState.holdDuration / 0.55);
+        var vDistRatio = Math.max(0.32, Math.min(1.0, vortexState.center.distanceTo(camera.position) / 19.0));
         vortexCoreSprite.visible = true;
         vortexCoreSprite.position.copy(vortexState.center);
-        var vScale = 2.4 + vortexState.strength * 5.2 + Math.sin(elapsed * 6.0) * 0.28;
+        var vScale = (2.4 + vortexState.strength * 5.2 + Math.sin(elapsed * 6.0) * 0.28) * vDistRatio;
         vortexCoreSprite.scale.set(vScale, vScale, 1);
         vortexCoreSprite.material.opacity = vortexState.strength * 0.5;
 
@@ -3957,10 +3971,10 @@
           var vi3 = vIdx * 3;
           vortexState.angles[vk] += vortexState.speeds[vk] * dt;
           var vang = vortexState.angles[vk];
-          var vrad = vortexState.radii[vk] * (0.85 + vortexState.strength * 0.25) * pulseRing;
+          var vrad = vortexState.radii[vk] * (0.85 + vortexState.strength * 0.25) * pulseRing * vDistRatio;
           var lx = Math.cos(vang) * vrad;
           var ly = Math.sin(vang) * vrad;
-          var lz = vortexState.zOffsets[vk];
+          var lz = vortexState.zOffsets[vk] * vDistRatio;
 
           var targetX = vortexState.center.x + camRight.x * lx + camUp.x * ly + camForward.x * lz;
           var targetY = vortexState.center.y + camRight.y * lx + camUp.y * ly + camForward.y * lz;
@@ -3974,13 +3988,13 @@
 
         if (Math.random() < 0.55) {
           var va = Math.random() * Math.PI * 2;
-          var vr = 1.0 + Math.random() * 2.4;
+          var vr = (1.0 + Math.random() * 2.4) * vDistRatio;
           emitSpark(
             vortexState.center.x + camRight.x * Math.cos(va) * vr + camUp.x * Math.sin(va) * vr,
             vortexState.center.y + camRight.y * Math.cos(va) * vr + camUp.y * Math.sin(va) * vr,
             vortexState.center.z,
-            (-camRight.x * Math.sin(va) + camUp.x * Math.cos(va)) * 2.2,
-            (-camRight.y * Math.sin(va) + camUp.y * Math.cos(va)) * 2.2,
+            (-camRight.x * Math.sin(va) + camUp.x * Math.cos(va)) * 2.2 * vDistRatio,
+            (-camRight.y * Math.sin(va) + camUp.y * Math.cos(va)) * 2.2 * vDistRatio,
             0,
             0.44 + Math.random() * 0.28,
             0.6,

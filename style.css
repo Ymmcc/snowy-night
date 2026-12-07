@@ -75,9 +75,9 @@ body {
   background:
     linear-gradient(
       to top,
-      rgba(3, 8, 20, 0.72) 0%,
-      rgba(3, 8, 20, 0.24) 14%,
-      rgba(3, 8, 20, 0) 32%
+      rgba(3, 8, 20, 0.48) 0%,
+      rgba(3, 8, 20, 0.14) 12%,
+      rgba(3, 8, 20, 0) 26%
     ),
     radial-gradient(
       ellipse 88% 82% at 50% 44%,
